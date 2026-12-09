@@ -60,6 +60,18 @@ public enum ExifReader {
         "ILCE-6700": "α6700", "ILCE-6600": "α6600", "ILCE-6400": "α6400", "ILCE-6100": "α6100",
     ]
 
+    /// iPhone lens names ("iPhone 13 Pro back triple camera 9mm f/2.8") become what the Camera app shows:
+    /// the 35 mm equivalent and aperture ("77mm f/2.8"); the real 9 mm means nothing to readers.
+    static func phoneLens(_ lens: String, equivalent: Double?) -> (lens: String, focal: String)? {
+        guard let eq = equivalent, eq >= 5, eq < 1000,
+              let re = try? NSRegularExpression(pattern: #"\b(?:back|front)\b.*\bcamera\s+[\d.]+mm\s+f/([\d.]+)$"#,
+                                                options: .caseInsensitive),
+              let m = re.firstMatch(in: lens, range: NSRange(lens.startIndex..., in: lens)),
+              let fr = Range(m.range(at: 1), in: lens) else { return nil }
+        let focal = "\(Int(eq.rounded()))mm"
+        return ("\(focal) f/\(lens[fr])", focal)
+    }
+
     public static func read(url: URL) -> PhotoInfo {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return PhotoInfo() }
@@ -96,6 +108,10 @@ public enum ExifReader {
         if let f = num(exif[kCGImagePropertyExifFocalLength]), f > 0, f < 100_000 {
             info.focal = Text.g((f * 10).rounded(.toNearestOrEven) / 10) + "mm"
         }
+        if let phone = phoneLens(lens, equivalent: num(exif[kCGImagePropertyExifFocalLenIn35mmFilm])) {
+            info.lens = phone.lens
+            info.focal = phone.focal
+        }
         if let n = num(exif[kCGImagePropertyExifFNumber]), n > 0, n < 1000 {
             var s = String(format: "%.1f", n)
             while s.hasSuffix("0") { s.removeLast() }
@@ -106,7 +122,8 @@ public enum ExifReader {
             info.shutter = et < 0.3 ? "1/\(Renderer.rnd(1 / et))s"
                                     : Text.g((et * 10).rounded(.toNearestOrEven) / 10) + "s"
         }
-        var isoValue = exif[kCGImagePropertyExifISOSpeedRatings]
+        // some cameras record ISO only as RecommendedExposureIndex
+        var isoValue = exif[kCGImagePropertyExifISOSpeedRatings] ?? exif[kCGImagePropertyExifRecommendedExposureIndex]
         if let arr = isoValue as? [Any] { isoValue = arr.first }
         if let iso = num(isoValue), iso > 0, iso < 10_000_000 { info.iso = "ISO\(Int(iso))" }
         if let raw = exif[kCGImagePropertyExifDateTimeOriginal] as? String { parseDate(raw, into: &info) }

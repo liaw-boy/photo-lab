@@ -148,6 +148,17 @@ def _num(v):
         return None
 
 
+def phone_lens(lens, equivalent):
+    """iPhone lens names ("iPhone 13 Pro back triple camera 9mm f/2.8") -> ("77mm f/2.8", "77mm")."""
+    if not equivalent or not 5 <= equivalent < 1000:
+        return None
+    m = re.search(r"\b(?:back|front)\b.*\bcamera\s+[\d.]+mm\s+f/([\d.]+)$", lens or "", re.I)
+    if not m:
+        return None
+    focal = "%dmm" % round(equivalent)
+    return "%s f/%s" % (focal, m.group(1)), focal
+
+
 def read_exif(img):
     """Return a small dict of display strings. Never reads GPS or serial numbers."""
     try:
@@ -185,13 +196,16 @@ def read_exif(img):
     focal = _num(get(0x920A))
     if focal and focal > 0:
         info["focal"] = "%gmm" % round(focal, 1)
+    phone = phone_lens(lens, _num(get(0xA405)))
+    if phone:
+        info["lens"], info["focal"] = phone
     fnum = _num(get(0x829D))
     if fnum and fnum > 0:
         info["aperture"] = "f/%s" % ("%.1f" % fnum).rstrip("0").rstrip(".")
     et = _num(get(0x829A))
     if et and et > 0:
         info["shutter"] = ("1/%ds" % round(1 / et)) if et < 0.3 else ("%gs" % round(et, 1))
-    iso = get(0x8827)
+    iso = get(0x8827) or get(0x8832)     # some cameras record ISO only as RecommendedExposureIndex
     if isinstance(iso, (tuple, list)) and iso:
         iso = iso[0]
     iso = _num(iso)

@@ -386,6 +386,18 @@ struct PaperDropdown<Label: View>: View {
 
     private var picks: [Int] { entries.indices.filter { entries[$0].kind == .item } }
 
+    /// Content height, row by row (a flat 28 pt per entry left a blank band under headers and dividers).
+    private var listHeight: CGFloat {
+        let rows = entries.indices.reduce(CGFloat(0)) { h, i in
+            switch entries[i].kind {
+            case .item: return h + 26
+            case .divider: return h + 9
+            case .header: return h + 15 + (i == 0 ? 4 : 10)
+            }
+        }
+        return rows + CGFloat(max(0, entries.count - 1)) + 12
+    }
+
     private var list: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 1) {
@@ -393,7 +405,7 @@ struct PaperDropdown<Label: View>: View {
             }
             .padding(6)
         }
-        .frame(minWidth: 220, idealHeight: min(CGFloat(entries.count) * 28 + 12, 380), maxHeight: 380)
+        .frame(minWidth: 220, idealHeight: min(listHeight, 380), maxHeight: 380)
         .fixedSize(horizontal: false, vertical: true)
         .background(Paper.surface)
         .focusable()

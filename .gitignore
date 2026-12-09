@@ -22,3 +22,6 @@ swift/**/.build/
 *.pem
 *.p12
 *.key
+
+# local test photos (real images, never commit)
+photo_test/

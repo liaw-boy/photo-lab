@@ -87,3 +87,16 @@ final class ExifCarryTests: XCTestCase {
         XCTAssertNil(data.range(of: Data([0xFF, 0xE1])))
     }
 }
+
+final class PhoneLensTests: XCTestCase {
+    func testIPhoneLensNames() {
+        func f(_ s: String, _ eq: Double?) -> String? { ExifReader.phoneLens(s, equivalent: eq)?.lens }
+        XCTAssertEqual(f("iPhone 13 Pro back triple camera 9mm f/2.8", 77), "77mm f/2.8")
+        XCTAssertEqual(f("iPhone 13 Pro back triple camera 5.7mm f/1.5", 26), "26mm f/1.5")
+        XCTAssertEqual(f("iPhone 13 Pro back triple camera 1.57mm f/1.8", 13), "13mm f/1.8")
+        XCTAssertEqual(f("iPhone 13 Pro front TrueDepth camera 2.71mm f/2.2", 23), "23mm f/2.2")
+        XCTAssertEqual(ExifReader.phoneLens("iPhone 13 Pro back triple camera 9mm f/2.8", equivalent: 77)?.focal, "77mm")
+        XCTAssertNil(f("FE 35mm F1.8", 35))                                       // camera lenses stay as they are
+        XCTAssertNil(f("iPhone 13 Pro back triple camera 9mm f/2.8", nil))        // no equivalent: keep the original
+    }
+}

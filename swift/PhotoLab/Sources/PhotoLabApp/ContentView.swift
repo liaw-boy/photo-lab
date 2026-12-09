@@ -437,8 +437,9 @@ struct ContentView: View {
     // MARK: preview
 
     private var previewArea: some View {
+        VStack(spacing: 6) {
         GeometryReader { geo in
-            ZStack(alignment: .bottomTrailing) {
+            ZStack {
                 RoundedRectangle(cornerRadius: Paper.radius).fill(Paper.canvas)
                 if let img = model.preview {
                     ScrollView([.horizontal, .vertical], showsIndicators: model.zoom > 1.01) {
@@ -458,10 +459,17 @@ struct ContentView: View {
                 } else {
                     Text(model.previewNote).foregroundStyle(Paper.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                if model.preview != nil { zoomBar.padding(10) }
             }
             .onAppear { updateTarget(geo.size) }
             .onChange(of: geo.size) { _, new in updateTarget(new) }
+        }
+            // below the photo, not over it: a floating bar hid the footer being checked
+            HStack {
+                Text(model.selected?.lastPathComponent ?? "").font(.system(size: 12)).foregroundStyle(Paper.muted)
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer()
+                zoomBar.opacity(model.preview == nil ? 0 : 1).disabled(model.preview == nil)
+            }
         }
         .padding(.horizontal, Paper.gap + 2)
         .padding(.top, Paper.gap)
@@ -482,9 +490,6 @@ struct ContentView: View {
             Text("\(Int((model.zoom * 100).rounded()))%").font(.system(size: 12)).monospacedDigit().frame(width: 44)
             Button("適合視窗") { model.zoom = 1 }.buttonStyle(PaperButtonStyle(compact: true)).help("適合視窗（⌘0）")
         }
-        .padding(8)
-        .background(Paper.surface.opacity(0.92), in: RoundedRectangle(cornerRadius: Paper.radius))
-        .overlay(RoundedRectangle(cornerRadius: Paper.radius).stroke(Paper.ink, lineWidth: Paper.thin))
     }
 
     /// The preview is rendered to exactly the pixels it occupies on screen, so it is not resampled again.
@@ -530,8 +535,12 @@ struct ContentView: View {
     /// Drag this bar up / down to resize the strip; the thumbnails scale with it (56...180 pt high, remembered).
     private var splitter: some View {
         Color.clear
-            .frame(height: 10)
-            .overlay(Capsule().fill(Paper.ink.opacity(0.3)).frame(width: 44, height: 4))
+            .frame(height: 14)
+            // a full-width rule with the grip on it: reads as the border between viewer and strip
+            .overlay(Rectangle().fill(Paper.ink.opacity(0.15)).frame(height: 1).padding(.horizontal, Paper.gap + 2))
+            .overlay(Capsule().fill(Paper.ink.opacity(0.35)).frame(width: 44, height: 5)
+                .padding(.horizontal, 6).background(Paper.bg))
+            .accessibilityLabel("調整縮圖列高度")
             .contentShape(Rectangle())
             .onHover { inside in if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() } }
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)

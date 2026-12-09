@@ -13,7 +13,8 @@ public enum ExifCarry {
         kCGImagePropertyExifISOSpeedRatings, kCGImagePropertyExifFocalLength, kCGImagePropertyExifFocalLenIn35mmFilm,
         kCGImagePropertyExifLensMake, kCGImagePropertyExifLensModel, kCGImagePropertyExifExposureBiasValue,
         kCGImagePropertyExifExposureProgram, kCGImagePropertyExifMeteringMode, kCGImagePropertyExifFlash,
-        kCGImagePropertyExifWhiteBalance,
+        kCGImagePropertyExifWhiteBalance, kCGImagePropertyExifSensitivityType,
+        kCGImagePropertyExifRecommendedExposureIndex,
     ]
 
     /// A complete APP1 segment (marker included), or nil when the source has none of the kept tags.
