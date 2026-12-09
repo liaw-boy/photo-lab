@@ -78,14 +78,17 @@ struct Settings: Equatable {
         }
     }
 
-    var renderOptions: RenderOptions {
+    var renderOptions: RenderOptions { renderOptions(lut: activeLUT) }
+
+    /// With a table read once beforehand, so an export renders and signs every photo with the same one.
+    func renderOptions(lut: CubeLUT?) -> RenderOptions {
         var o = RenderOptions()
         o.ratio = Ratio(ratio) ?? .fixed(w: 4, h: 5)
         o.thickness = thickness
         o.style = FrameStyle(rawValue: styleCode) ?? .white
         o.corner = cornerPerMille / 1000
         o.quality = 0.95
-        if let lut = activeLUT { o.lut = lut; o.lutIntensity = lutIntensity }
+        if let lut { o.lut = lut; o.lutIntensity = lutIntensity }
         return o
     }
 
@@ -119,11 +122,13 @@ struct Settings: Equatable {
     var activeLUT: CubeLUT? { lutName.isEmpty || lutIntensity <= 0 ? nil : LUTStore.load(lutName) }
 
     /// Everything that decides how a photo comes out (for the output fingerprint).
-    var fingerprintSource: [String: Any] {
+    var fingerprintSource: [String: Any] { fingerprintSource(lut: activeLUT) }
+
+    func fingerprintSource(lut: CubeLUT?) -> [String: Any] {
         var d = footerOn ? footerOptions : [:]
         d["ratio"] = ratio; d["thickness"] = thickness; d["style"] = styleCode; d["corner"] = cornerPerMille
         // only when a look is used, so outputs made without one keep matching earlier versions
-        if let lut = activeLUT { d["lut"] = lut.digest; d["lut_amount"] = lutIntensity }
+        if let lut { d["lut"] = lut.digest; d["lut_amount"] = lutIntensity }
         return d
     }
 

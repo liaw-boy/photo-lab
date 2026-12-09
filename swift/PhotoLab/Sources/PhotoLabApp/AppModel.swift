@@ -829,6 +829,8 @@ final class AppModel {
         progress = 0
         for i in photos.indices where photos[i].checked { photos[i].mark = .none }
         let s = settings, res = resources, key = sourceKey, cache = sourceIDs
+        // the LUT is read once here: replacing its file during the export changes neither the look nor the signature
+        let lut = s.activeLUT, options = s.renderOptions(lut: lut), fingerprint = s.fingerprintSource(lut: lut)
         let reserved = Set(entries.map { $0.name.lowercased() })
         let actions = entries.map { ExportPlan.action(for: $0, policy: policy) }
         exportTask = Task.detached(priority: .userInitiated) { [weak self] in
@@ -848,10 +850,10 @@ final class AppModel {
                             footer = FooterSpec(options: s.footerOptions, info: ExifReader.read(url: item.url),
                                                 resources: res)
                         }
-                        let canvas = try Renderer.render(photo, options: s.renderOptions, footer: footer, resources: res)
-                        let sig = OutputSignature.make(source: item.url, settings: s.fingerprintSource)
+                        let canvas = try Renderer.render(photo, options: options, footer: footer, resources: res)
+                        let sig = OutputSignature.make(source: item.url, settings: fingerprint)
                         let source = entry.source.isEmpty ? cache.id(for: item.url, key: key) : entry.source
-                        let data = try Renderer.encodeJPEG(canvas, quality: s.renderOptions.quality, signature: sig,
+                        let data = try Renderer.encodeJPEG(canvas, quality: options.quality, signature: sig,
                                                            source: source)
                         let base = out.appendingPathComponent(Files.outputName(for: item.url))
                         switch action {
