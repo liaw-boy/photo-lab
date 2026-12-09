@@ -289,6 +289,9 @@ struct ContentView: View {
                         .buttonStyle(.plain).foregroundStyle(Paper.muted).font(.system(size: 12))
                     if id == "mine" { lutMineList } else if let c = LUTPack.categories.first(where: { $0.id == id }) {
                         lutFilmList(c)
+                            .task(id: "\(id)|\(model.selected?.path ?? "")|\(model.lutInstalled.count)|\(model.photos.first { $0.url == model.selected }?.thumb != nil)") {
+                                await model.makeSwatches(LUTPack.films(in: c, installed: model.lutInstalled).map { standard($0).name })
+                            }
                     }
                 } else {
                     lutCategoryList
@@ -373,8 +376,9 @@ struct ContentView: View {
         VStack(spacing: 6) {
             ForEach(LUTPack.films(in: c, installed: model.lutInstalled)) { film in
                 let current = film.variants.contains { $0.name == model.settings.lutName }
-                lutRow(film.title, detail: film.variants.count > 1 ? "\(film.variants.count) 種" : "", on: current) {
-                    if !current { model.settings.lutName = (film.variants.first { $0.label == "標準" } ?? film.variants[0]).name }
+                lutRow(film.title, detail: film.variants.count > 1 ? "\(film.variants.count) 種" : "", on: current,
+                       swatch: model.lutSwatches[standard(film).name]) {
+                    if !current { model.settings.lutName = standard(film).name }
                 }
                 if current && film.variants.count > 1 {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 4)], spacing: 4) {
@@ -388,6 +392,10 @@ struct ContentView: View {
                 }
             }
         }
+    }
+
+    private func standard(_ film: LUTPack.Film) -> LUTPack.Variant {
+        film.variants.first { $0.label == "標準" } ?? film.variants[0]
     }
 
     private var lutMineList: some View {
@@ -408,16 +416,21 @@ struct ContentView: View {
         }
     }
 
-    private func lutRow(_ title: String, detail: String, on: Bool, action: @escaping () -> Void) -> some View {
+    private func lutRow(_ title: String, detail: String, on: Bool, swatch: NSImage? = nil,
+                        action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: on ? "largecircle.fill.circle" : "circle").font(.system(size: 11))
                     .foregroundStyle(on ? Paper.ink : Paper.muted)
+                if let swatch {
+                    Image(nsImage: swatch).resizable().aspectRatio(contentMode: .fill)
+                        .frame(width: 44, height: 30).clipShape(RoundedRectangle(cornerRadius: 4))
+                }
                 Text(title).lineLimit(1)
                 Spacer()
                 Text(detail).font(.system(size: 12)).foregroundStyle(Paper.muted)
             }
-            .padding(.horizontal, 10).frame(height: 30)
+            .padding(.horizontal, 10).frame(height: swatch == nil ? 30 : 40)
             .contentShape(Rectangle())
             .background(on ? Paper.ink.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: Paper.controlRadius))
             .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink.opacity(0.2), lineWidth: 0.5))

@@ -603,6 +603,36 @@ final class AppModel {
         })
     }
 
+    /// Small previews of the selected photo through each look, by stored LUT name.
+    var lutSwatches: [String: NSImage] = [:]
+    private var swatchPhoto: URL?
+
+    /// Renders the missing previews for `names` off the main thread (the selected photo's strip thumbnail, shrunk).
+    func makeSwatches(_ names: [String]) async {
+        guard let url = selected, let thumb = photos.first(where: { $0.url == url })?.thumb,
+              let cg = thumb.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        if swatchPhoto != url { lutSwatches = [:]; swatchPhoto = url }
+        let todo = names.filter { lutSwatches[$0] == nil }
+        guard !todo.isEmpty else { return }
+        let made: [(String, NSImage)] = await Task.detached(priority: .utility) {
+            let scale = 120 / Double(max(cg.width, cg.height))
+            let w = max(1, Int(Double(cg.width) * scale)), h = max(1, Int(Double(cg.height) * scale))
+            guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return [] }
+            ctx.interpolationQuality = .high
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            guard let small = ctx.makeImage() else { return [] }
+            return todo.compactMap { n in
+                guard let lut = LUTStore.load(n) else { return nil }
+                let out = lut.apply(to: small, intensity: 1)
+                return (n, NSImage(cgImage: out, size: NSSize(width: w, height: h)))
+            }
+        }.value
+        guard swatchPhoto == url else { return }
+        for (n, img) in made { lutSwatches[n] = img }
+    }
+
     /// Downloads the pinned film pack (only when asked). A file is written only when its bytes match the
     /// recorded SHA-256 and parse; files already there stay as they are when anything fails.
     func downloadLUTPack() {
