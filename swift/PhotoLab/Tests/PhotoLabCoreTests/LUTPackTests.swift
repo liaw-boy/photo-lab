@@ -64,6 +64,16 @@ final class LUTPackTests: XCTestCase {
         XCTAssertTrue(kodak.contains("Kodak Tri-X 400（黑白）") && kodak.contains("Kodak Tri-X 400（負片）"), "\(kodak)")
         XCTAssertEqual(Set(kodak).count, kodak.count)
     }
+
+    func testSubgroupsSplitByTheOtherAxisWithoutLosingFiles() {
+        let all = Set(LUTPack.files.map { LUTPack.name(of: $0.path) })
+        for c in LUTPack.categories + LUTPack.brands {
+            let whole = LUTPack.films(in: c, installed: all).flatMap(\.variants).count
+            let subs = LUTPack.subgroups(of: c, installed: all)
+            XCTAssertEqual(subs.flatMap { LUTPack.films(in: $0, installed: all) }.flatMap(\.variants).count, whole, c.id)
+        }
+        XCTAssertEqual(LUTPack.subgroups(of: LUTPack.brands[0], installed: all).map(\.title), ["負片", "正片", "黑白"])
+    }
 }
 
 import CryptoKit

@@ -99,6 +99,16 @@ public enum LUTPack {
         return category.brands == nil ? films : films.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
+    /// Second level: the category split by the other axis (a type by maker, a maker by type), installed groups only.
+    public static func subgroups(of c: Category, installed: Set<String>) -> [Category] {
+        let other = c.brands == nil ? brands : categories
+        return other.compactMap { o in
+            let sub = Category(id: c.id + "|" + o.id, title: o.title,
+                               folders: c.folders.filter(o.folders.contains), brands: c.brands ?? o.brands)
+            return films(in: sub, installed: installed).isEmpty ? nil : sub
+        }
+    }
+
     /// The film and variant a stored name belongs to, for showing the current choice.
     public static func film(containing name: String, installed: Set<String>) -> Film? {
         for c in categories {

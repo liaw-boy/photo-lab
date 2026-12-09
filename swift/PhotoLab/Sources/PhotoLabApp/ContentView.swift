@@ -10,6 +10,7 @@ struct ContentView: View {
     @State private var lutMode = false
     @State private var lutCategory: String?          // nil = category list; "mine" = imported files
     @State private var lutByBrand = false
+    @State private var lutSub: String?               // second-level group inside lutCategory
     @State private var showSavePreset = false
     @State private var showDeletePreset = false
     @State private var showReplacePreset = false
@@ -286,13 +287,22 @@ struct ContentView: View {
             if model.lutInstalled.isEmpty || model.lutDownload != nil { lutDownloadCard }
             PaperCard(title: lutCategoryTitle, symbol: "camera.filters") {
                 if let id = lutCategory {
-                    Button { lutCategory = nil } label: { Label("返回分類", systemImage: "chevron.left") }
-                        .buttonStyle(.plain).foregroundStyle(Paper.muted).font(.system(size: 12))
+                    Button { if lutSub != nil { lutSub = nil } else { lutCategory = nil } } label: {
+                        Label(lutSub != nil ? "返回\(lutGroups.first { $0.id == id }?.title ?? "")" : "返回分類",
+                              systemImage: "chevron.left")
+                    }
+                    .buttonStyle(.plain).foregroundStyle(Paper.muted).font(.system(size: 12))
                     if id == "mine" { lutMineList } else if let c = lutGroups.first(where: { $0.id == id }) {
-                        lutFilmList(c)
-                            .task(id: "\(id)|\(model.selected?.path ?? "")|\(model.lutInstalled.count)|\(model.photos.first { $0.url == model.selected }?.thumb != nil)") {
-                                await model.makeSwatches(LUTPack.films(in: c, installed: model.lutInstalled).map { standard($0).name })
-                            }
+                        let subs = LUTPack.subgroups(of: c, installed: model.lutInstalled)
+                        if subs.count > 1, lutSub == nil {
+                            lutSubList(subs)
+                        } else {
+                            let shown = subs.first { $0.id == lutSub } ?? c
+                            lutFilmList(shown)
+                                .task(id: "\(shown.id)|\(model.selected?.path ?? "")|\(model.lutInstalled.count)|\(model.photos.first { $0.url == model.selected }?.thumb != nil)") {
+                                    await model.makeSwatches(LUTPack.films(in: shown, installed: model.lutInstalled).map { standard($0).name })
+                                }
+                        }
                     }
                 } else {
                     lutCategoryList
@@ -313,7 +323,21 @@ struct ContentView: View {
 
     private var lutCategoryTitle: String {
         guard let id = lutCategory else { return "分類" }
-        return id == "mine" ? "我的 LUT" : lutGroups.first { $0.id == id }?.title ?? "分類"
+        let top = id == "mine" ? "我的 LUT" : lutGroups.first { $0.id == id }?.title ?? "分類"
+        guard let sub = lutSub, let c = lutGroups.first(where: { $0.id == id }),
+              let s = LUTPack.subgroups(of: c, installed: model.lutInstalled).first(where: { $0.id == sub }) else { return top }
+        return top + "・" + s.title
+    }
+
+    private func lutSubList(_ subs: [LUTPack.Category]) -> some View {
+        VStack(spacing: 6) {
+            ForEach(subs) { c in
+                let n = LUTPack.films(in: c, installed: model.lutInstalled).count
+                lutRow(c.title, detail: "\(n) 款", on: c.contains(String(model.settings.lutName.dropFirst(LUTPack.root.count + 1)))) {
+                    lutSub = c.id
+                }
+            }
+        }
     }
 
     private var lutGroups: [LUTPack.Category] { lutByBrand ? LUTPack.brands : LUTPack.categories }
@@ -361,11 +385,11 @@ struct ContentView: View {
 
     private var lutCategoryList: some View {
         VStack(spacing: 6) {
-            PaperSegmented(options: [("依類型", false), ("依廠牌", true)], selection: $lutByBrand)
+            PaperSegmented(options: [("先分類型", false), ("先分廠牌", true)], selection: $lutByBrand)
             ForEach(lutGroups) { c in
                 let n = LUTPack.films(in: c, installed: model.lutInstalled).count
                 lutRow(c.title, detail: n == 0 ? "未下載" : "\(n) 款", on: lutCategory(of: model.settings.lutName) == c.id) {
-                    lutCategory = c.id
+                    lutCategory = c.id; lutSub = nil
                 }
                 .disabled(n == 0)
             }
