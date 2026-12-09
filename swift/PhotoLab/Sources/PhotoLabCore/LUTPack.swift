@@ -13,6 +13,14 @@ public enum LUTPack {
         public let id: String
         public let title: String
         public let folders: [String]
+        /// File-name prefixes this category keeps (brand view); nil keeps every file of its folders.
+        public var brands: [String]? = nil
+
+        public func contains(_ path: String) -> Bool {
+            let parts = path.split(separator: "/").map(String.init)
+            guard parts.count == 2, folders.contains(parts[0]) else { return false }
+            return brands.map { $0.contains { parts[1].hasPrefix($0 + "_") } } ?? true
+        }
     }
 
     public static let categories: [Category] = [
@@ -22,6 +30,14 @@ public enum LUTPack {
         Category(id: "instant", title: "拍立得", folders: ["instant_consumer", "instant_pro"]),
         Category(id: "fuji", title: "Fuji 機身模擬", folders: ["fujixtransiii"]),
     ]
+
+    /// The same files by maker (every file name starts with it).
+    public static let brands: [Category] = {
+        let all = categories.flatMap(\.folders)
+        return [("kodak", "Kodak", ["kodak"]), ("fujifilm", "Fujifilm", ["fuji"]), ("polaroid", "Polaroid", ["polaroid"]),
+                ("ilford", "Ilford", ["ilford"]), ("agfa", "Agfa", ["agfa"]), ("other", "Lomography・Rollei", ["lomography", "rollei"])]
+            .map { Category(id: "brand." + $0.0, title: $0.1, folders: all, brands: $0.2) }
+    }()
 
     public struct Variant: Sendable, Hashable {
         public let label: String        // "標準", "冷 +", …
@@ -56,11 +72,12 @@ public enum LUTPack {
         var order: [String] = []
         var groups: [String: (title: String, variants: [Variant])] = [:]
         for folder in category.folders {
-            for f in files where f.path.hasPrefix(folder + "/") && installed.contains(name(of: f.path)) {
+            for f in files where f.path.hasPrefix(folder + "/") && category.contains(f.path)
+                                 && installed.contains(name(of: f.path)) {
                 let file = String(f.path.dropFirst(folder.count + 1).dropLast(5))     // without ".cube"
                 let (base, variant) = split(file)
-                // the same stock in the old negative set is kept apart from the new one
-                let key = folder == "negative_old" ? "old/" + base : base
+                // the same stock in another folder (old negative set, B&W, slide …) is a separate film
+                let key = folder + "/" + base
                 if groups[key] == nil {
                     order.append(key)
                     groups[key] = (displayName(base) + (folder == "negative_old" ? "（舊版）" : ""), [])
@@ -68,11 +85,18 @@ public enum LUTPack {
                 groups[key]!.variants.append(Variant(label: variant, name: name(of: f.path)))
             }
         }
-        return order.map { k in
-            let g = groups[k]!
+        // brand view mixes folders: a stock found in two of them says which type each one is
+        let titles = order.map { groups[$0]!.title }
+        let films = order.map { k in
+            var g = groups[k]!
+            if titles.filter({ $0 == g.title }).count > 1, let type = categories.first(where: { $0.folders.contains(String(k.split(separator: "/")[0])) }) {
+                g.title += "（\(type.title)）"
+            }
             let sorted = g.variants.sorted { rank($0.label) < rank($1.label) }
             return Film(id: k, title: g.title, variants: sorted)
         }
+        // by maker the folders interleave: alphabetical keeps a stock's versions together
+        return category.brands == nil ? films : films.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
     /// The film and variant a stored name belongs to, for showing the current choice.
