@@ -17,3 +17,8 @@ design_ref/
 # Swift package build output
 swift/**/.build/
 *.xcodeproj/xcuserdata/
+.env
+.env.*
+*.pem
+*.p12
+*.key
