@@ -7,6 +7,8 @@ struct ContentView: View {
     @State private var advancedOpen = false
     @State private var showSources = false
     @State private var showLUTHelp = false
+    @State private var lutMode = false
+    @State private var lutCategory: String?          // nil = category list; "mine" = imported files
     @State private var showSavePreset = false
     @State private var showDeletePreset = false
     @State private var showReplacePreset = false
@@ -154,11 +156,15 @@ struct ContentView: View {
                 }
             }
             .padding(.bottom, 0)
-            presetCard
-            sourceCard
-            frameCard
-            lookCard
-            footerCard
+            PaperSegmented(options: [("邊框與資訊", false), ("底片風格", true)], selection: $lutMode)
+            if lutMode {
+                lutPanel
+            } else {
+                presetCard
+                sourceCard
+                frameCard
+                footerCard
+            }
         }
     }
 
@@ -271,16 +277,50 @@ struct ContentView: View {
             || model.startupWarning != nil || model.overwritePrompt != nil
     }
 
-    private var lookCard: some View {
-        PaperCard(title: "底片風格（LUT）", symbol: "camera.filters") {
-            HStack(spacing: 6) {
-                PaperDropdown(entries: lutEntries, accessibility: "底片風格") {
-                    Text(model.settings.lutName.isEmpty ? "無" : (model.settings.lutName as NSString).deletingPathExtension)
-                        .lineLimit(1).truncationMode(.middle)
+    // MARK: film looks (LUT mode)
+
+    private var lutPanel: some View {
+        VStack(spacing: Paper.gap) {
+            lutCurrentCard
+            if model.lutInstalled.isEmpty || model.lutDownload != nil { lutDownloadCard }
+            PaperCard(title: lutCategoryTitle, symbol: "camera.filters") {
+                if let id = lutCategory {
+                    Button { lutCategory = nil } label: { Label("返回分類", systemImage: "chevron.left") }
+                        .buttonStyle(.plain).foregroundStyle(Paper.muted).font(.system(size: 12))
+                    if id == "mine" { lutMineList } else if let c = LUTPack.categories.first(where: { $0.id == id }) {
+                        lutFilmList(c)
+                    }
+                } else {
+                    lutCategoryList
                 }
-                Button("加入…") { model.importLUTs() }
-                    .buttonStyle(PaperButtonStyle(compact: true))
-                    .help("選擇 .cube 檔，複製到 LUT 資料夾")
+            }
+            if !model.lutInstalled.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(LUTPack.credit).font(.system(size: 11)).foregroundStyle(Paper.muted)
+                    Button("重新下載底片 LUT") { model.downloadLUTPack() }
+                        .buttonStyle(.plain).font(.system(size: 11)).underline().foregroundStyle(Paper.muted)
+                        .disabled(model.lutDownload != nil)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
+            }
+        }
+        .onAppear { model.refreshLUTs() }
+    }
+
+    private var lutCategoryTitle: String {
+        guard let id = lutCategory else { return "分類" }
+        return id == "mine" ? "我的 LUT" : LUTPack.categories.first { $0.id == id }?.title ?? "分類"
+    }
+
+    private var lutCurrentCard: some View {
+        PaperCard(title: "目前套用", symbol: "checkmark.circle") {
+            HStack {
+                Text(lutDisplayName(model.settings.lutName)).font(.system(size: 14, weight: .semibold))
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer()
+                if !model.settings.lutName.isEmpty {
+                    Button("移除") { model.settings.lutName = "" }.buttonStyle(PaperButtonStyle(compact: true))
+                }
             }
             if !model.settings.lutName.isEmpty {
                 if LUTStore.load(model.settings.lutName) == nil {
@@ -297,20 +337,108 @@ struct ContentView: View {
                 }
             }
         }
-        .onAppear { model.refreshLUTs() }
     }
 
-    private var lutEntries: [MenuEntry] {
-        var e: [MenuEntry] = [.item("無", checked: model.settings.lutName.isEmpty) { model.settings.lutName = "" }]
-        if !model.lutNames.isEmpty {
-            e.append(.header("我的 LUT"))
-            e += model.lutNames.map { n in
-                .item((n as NSString).deletingPathExtension, checked: model.settings.lutName == n) { model.settings.lutName = n }
+    private var lutDownloadCard: some View {
+        PaperCard(title: "免費底片 LUT", symbol: "arrow.down.circle") {
+            Text("約 280 個底片模擬（負片、正片、黑白、拍立得、Fuji 機身），約 37 MB。按下才會連網下載，每個檔案都會核對內容。")
+                .font(.system(size: 12)).foregroundStyle(Paper.muted).fixedSize(horizontal: false, vertical: true)
+            if let p = model.lutDownload {
+                ProgressView(value: p).tint(Paper.ink)
+                Text("下載中 \(Int(p * 100))%").font(.system(size: 12)).monospacedDigit()
+            } else {
+                Button("下載底片 LUT") { model.downloadLUTPack() }.buttonStyle(PaperButtonStyle(filled: true))
+            }
+            Text(LUTPack.credit).font(.system(size: 11)).foregroundStyle(Paper.muted)
+        }
+    }
+
+    private var lutCategoryList: some View {
+        VStack(spacing: 6) {
+            ForEach(LUTPack.categories) { c in
+                let n = LUTPack.films(in: c, installed: model.lutInstalled).count
+                lutRow(c.title, detail: n == 0 ? "未下載" : "\(n) 款", on: lutCategory(of: model.settings.lutName) == c.id) {
+                    lutCategory = c.id
+                }
+                .disabled(n == 0)
+            }
+            lutRow("我的 LUT", detail: model.lutNames.isEmpty ? "加入 .cube" : "\(model.lutNames.count) 個",
+                   on: !model.settings.lutName.isEmpty && lutCategory(of: model.settings.lutName) == nil) {
+                lutCategory = "mine"
             }
         }
-        e += [.divider, .item("加入 LUT…") { model.importLUTs() }, .item("打開 LUT 資料夾") { model.openLUTFolder() },
-              .item("重新整理清單") { model.refreshLUTs() }, .item("哪裡可以找到 LUT？") { showLUTHelp = true }]
-        return e
+    }
+
+    private func lutFilmList(_ c: LUTPack.Category) -> some View {
+        VStack(spacing: 6) {
+            ForEach(LUTPack.films(in: c, installed: model.lutInstalled)) { film in
+                let current = film.variants.contains { $0.name == model.settings.lutName }
+                lutRow(film.title, detail: film.variants.count > 1 ? "\(film.variants.count) 種" : "", on: current) {
+                    if !current { model.settings.lutName = (film.variants.first { $0.label == "標準" } ?? film.variants[0]).name }
+                }
+                if current && film.variants.count > 1 {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 4)], spacing: 4) {
+                        ForEach(film.variants, id: \.name) { v in
+                            Button(v.label) { model.settings.lutName = v.name }
+                                .buttonStyle(PaperButtonStyle(filled: v.name == model.settings.lutName, compact: true))
+                                .help("曝光／色溫變化：− 較暗、+ 較亮，冷／暖為色調")
+                        }
+                    }
+                    .padding(.leading, 12)
+                }
+            }
+        }
+    }
+
+    private var lutMineList: some View {
+        VStack(spacing: 6) {
+            ForEach(model.lutNames, id: \.self) { n in
+                lutRow((n as NSString).deletingPathExtension, detail: "", on: model.settings.lutName == n) {
+                    model.settings.lutName = n
+                }
+            }
+            HStack(spacing: 6) {
+                Button("加入…") { model.importLUTs() }.buttonStyle(PaperButtonStyle(compact: true))
+                    .help("選擇 .cube 檔，複製到 LUT 資料夾")
+                Button("打開資料夾") { model.openLUTFolder() }.buttonStyle(PaperButtonStyle(compact: true))
+                Spacer()
+                Button("哪裡找？") { showLUTHelp = true }.buttonStyle(.plain).underline()
+                    .font(.system(size: 12)).foregroundStyle(Paper.muted)
+            }
+        }
+    }
+
+    private func lutRow(_ title: String, detail: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: on ? "largecircle.fill.circle" : "circle").font(.system(size: 11))
+                    .foregroundStyle(on ? Paper.ink : Paper.muted)
+                Text(title).lineLimit(1)
+                Spacer()
+                Text(detail).font(.system(size: 12)).foregroundStyle(Paper.muted)
+            }
+            .padding(.horizontal, 10).frame(height: 30)
+            .contentShape(Rectangle())
+            .background(on ? Paper.ink.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: Paper.controlRadius))
+            .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink.opacity(0.2), lineWidth: 0.5))
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// The pack category a stored name belongs to; nil for an imported file or none.
+    private func lutCategory(of name: String) -> String? {
+        let parts = name.split(separator: "/").map(String.init)
+        guard parts.count == 3 else { return nil }
+        return LUTPack.categories.first { $0.folders.contains(parts[1]) }?.id
+    }
+
+    private func lutDisplayName(_ name: String) -> String {
+        if name.isEmpty { return "無" }
+        if let film = LUTPack.film(containing: name, installed: model.lutInstalled),
+           let v = film.variants.first(where: { $0.name == name }) {
+            return v.label == "標準" ? film.title : "\(film.title) · \(v.label)"
+        }
+        return ((name as NSString).lastPathComponent as NSString).deletingPathExtension
     }
 
     private var footerCard: some View {

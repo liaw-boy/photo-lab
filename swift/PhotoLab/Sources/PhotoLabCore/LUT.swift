@@ -130,6 +130,12 @@ public enum LUTLibrary {
 
     /// The file for a stored name, or nil when the name could leave the folder (it comes from settings / styles).
     public static func url(for name: String, in dir: URL) -> URL? {
+        // a downloaded pack file: "film/<known folder>/<file>.cube", nothing else with a slash
+        let parts = name.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        if parts.count == 3, parts[0] == LUTPack.root, LUTPack.folders.contains(parts[1]),
+           let file = url(for: parts[2], in: dir.appendingPathComponent(parts[0]).appendingPathComponent(parts[1])) {
+            return file
+        }
         guard !name.isEmpty, name.count <= 255, !name.contains("/"), !name.contains("\0"), !name.hasPrefix("."),
               (name as NSString).pathExtension.lowercased() == CubeLUT.fileExtension else { return nil }
         return dir.appendingPathComponent(name, isDirectory: false)

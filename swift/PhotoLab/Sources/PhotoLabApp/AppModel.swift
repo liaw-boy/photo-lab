@@ -590,7 +590,65 @@ final class AppModel {
 
     var lutNames: [String] = []
 
-    func refreshLUTs() { lutNames = LUTStore.names() }
+    /// Stored names of the downloaded film pack files that are present.
+    var lutInstalled: Set<String> = []
+    /// 0...1 while the film pack downloads.
+    var lutDownload: Double?
+
+    func refreshLUTs() {
+        lutNames = LUTStore.names()
+        let dir = LUTStore.dir, fm = FileManager.default
+        lutInstalled = Set(LUTPack.files.map { LUTPack.name(of: $0.path) }.filter { n in
+            LUTLibrary.url(for: n, in: dir).map { fm.fileExists(atPath: $0.path) } ?? false
+        })
+    }
+
+    /// Downloads the pinned film pack (only when asked). A file is written only when its bytes match the
+    /// recorded SHA-256 and parse; files already there stay as they are when anything fails.
+    func downloadLUTPack() {
+        guard lutDownload == nil else { return }
+        lutDownload = 0
+        let files = LUTPack.files, dir = LUTStore.dir
+        Task {
+            let config = URLSessionConfiguration.ephemeral
+            config.timeoutIntervalForRequest = 30
+            config.timeoutIntervalForResource = 120
+            let session = URLSession(configuration: config)
+            var done = 0, failed = 0
+            await withTaskGroup(of: Bool.self) { group in
+                var next = 0
+                func add() {
+                    guard next < files.count else { return }
+                    let f = files[next]; next += 1
+                    group.addTask {
+                        guard let dest = LUTLibrary.url(for: LUTPack.name(of: f.path), in: dir),
+                              let (data, response) = try? await session.data(from: LUTPack.remoteURL(f.path)),
+                              (response as? HTTPURLResponse)?.statusCode == 200,
+                              response.expectedContentLength <= Int64(CubeLUT.maxFileBytes),
+                              LUTPack.verify(data, sha256: f.sha256) else { return false }
+                        do {
+                            try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(),
+                                                                    withIntermediateDirectories: true)
+                            try data.write(to: dest, options: .atomic)
+                            return true
+                        } catch { return false }
+                    }
+                }
+                for _ in 0..<8 { add() }
+                for await ok in group {
+                    done += 1
+                    if !ok { failed += 1 }
+                    self.lutDownload = Double(done) / Double(files.count)
+                    add()
+                }
+            }
+            session.finishTasksAndInvalidate()
+            lutDownload = nil
+            refreshLUTs()
+            status = failed == 0 ? "已下載 \(files.count) 個底片 LUT"
+                : "底片 LUT 有 \(failed) 個下載失敗（請檢查網路後按「重新下載」）"
+        }
+    }
 
     func openLUTFolder() {
         let dir = LUTStore.dir
