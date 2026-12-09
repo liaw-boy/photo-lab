@@ -404,20 +404,24 @@ final class AppModel {
                 urls = Files.photos(in: f)
             }
             var seen = Set<URL>()
-            urls = urls.filter { seen.insert($0.standardizedFileURL).inserted }.prefix(AppModel.maxPhotos).map { $0 }
+            urls = urls.filter { seen.insert($0.standardizedFileURL).inserted }
+            let total = urls.count
+            urls = Array(urls.prefix(AppModel.maxPhotos))
             if Task.isCancelled { return }
             guard let model = self else { return }
-            await MainActor.run { model.show(urls) }
+            await MainActor.run { model.show(urls, total: total) }
         }
     }
 
-    private func show(_ urls: [URL]) {
+    private func show(_ urls: [URL], total: Int) {
         photos = urls.map { u in
             var item = PhotoItem(url: u)
             item.checked = checkedState[u] ?? true
             return item
         }
-        status = photos.isEmpty ? "這裡沒有可用的照片" : "已載入 \(photos.count) 張"
+        status = photos.isEmpty ? "這裡沒有可用的照片"
+            : total > photos.count ? "共 \(total) 張，只載入前 \(photos.count) 張（上限）；請改選單一資料夾"
+            : "已載入 \(photos.count) 張"
         if selected == nil || !photos.contains(where: { $0.url == selected }) { selected = photos.first?.url }
         if photos.isEmpty { preview = nil; previewSource = nil; previewNote = "這裡沒有 JPEG / PNG / TIFF / HEIC 照片" }
         loadThumbs()
@@ -850,7 +854,8 @@ final class AppModel {
                             footer = FooterSpec(options: s.footerOptions, info: ExifReader.read(url: item.url),
                                                 resources: res)
                         }
-                        let canvas = try Renderer.render(photo, options: options, footer: footer, resources: res)
+                        let canvas = Renderer.fitted(try Renderer.render(photo, options: options, footer: footer,
+                                                                         resources: res), into: s.outputBox)
                         let sig = OutputSignature.make(source: item.url, settings: fingerprint)
                         let source = entry.source.isEmpty ? cache.id(for: item.url, key: key) : entry.source
                         let data = try Renderer.encodeJPEG(canvas, quality: options.quality, signature: sig,

@@ -225,6 +225,12 @@ struct ContentView: View {
                 .disabled(model.exporting || model.planning)
                 .help("照片在輸出資料夾已有上次的輸出時怎麼做。1.2 起的輸出記得自己的來源照片：別張照片的同名檔案不會被覆蓋，新的輸出改用 -2、-3…（1.2 以前的輸出只能依檔名判斷）")
             }
+            PaperMenu(title: "尺寸", options: Settings.outputWidths, selection: Binding(
+                get: { String(model.settings.outputWidth) }, set: { model.settings.outputWidth = Int($0) ?? 0 }))
+                .help("縮小到這個寬度（不會放大）；Instagram 以 1080 px 寬顯示，較大的檔案會被重新壓縮")
+            PaperMenu(title: "品質", options: Settings.outputQualities, selection: Binding(
+                get: { String(model.settings.outputQuality) }, set: { model.settings.outputQuality = Int($0) ?? 95 }))
+                .help("JPEG 品質；數字越小檔案越小")
         }
     }
 
@@ -536,7 +542,7 @@ struct ContentView: View {
 
     private var thumbStrip: some View {
         let h = model.thumbHeight
-        return ScrollView(.horizontal) {
+        return ScrollViewReader { proxy in ScrollView(.horizontal) {
             LazyHStack(spacing: Paper.inner) {
                 let dups = model.duplicateNames
                 ForEach($model.photos) { $item in
@@ -549,9 +555,15 @@ struct ContentView: View {
                         Button("在 Finder 顯示") { model.reveal(item.url) }
                         Button(item.checked ? "取消勾選" : "勾選") { item.checked.toggle() }
                     }
+                    .id(item.url)
                 }
             }
             .padding(.horizontal, 6).padding(.vertical, 2)
+        }
+        .onChange(of: model.selected) { _, u in            // keep the picked photo in view (← → walk off screen)
+            guard let u else { return }
+            withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(u) }
+        }
         }
         .frame(height: h + 12 + 20 + 6)                          // picture + ring room + file name + a little air
         .focusable()

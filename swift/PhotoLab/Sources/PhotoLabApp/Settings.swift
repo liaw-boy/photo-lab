@@ -28,6 +28,8 @@ struct Settings: Equatable {
     var heightScale = 1.0
     var lutName = ""                                // file in the LUT folder; "" = none
     var lutIntensity = 1.0                          // 0...1
+    var outputWidth = 0                             // pixels; 0 = full size (see outputWidths)
+    var outputQuality = 95                          // JPEG quality (see outputQualities)
     var colorChoice = "auto"                        // auto | black | dark | white | custom
     var customColor = "#C0392B"
     var style = FooterStyle.default                 // the user-designed footer (layout "custom")
@@ -42,6 +44,18 @@ struct Settings: Equatable {
         ("經典三欄", "classic3"), ("置中一行", "center1"), ("置中兩行", "center2"), ("左右分開", "split"),
         ("只放 logo", "logo"), ("自訂樣式", "custom"),
     ]
+    static let outputWidths: [(label: String, value: String)] = [
+        ("原尺寸", "0"), ("寬 2160 px", "2160"), ("寬 1440 px", "1440"), ("寬 1080 px（IG 顯示寬度）", "1080"),
+    ]
+    static let outputQualities: [(label: String, value: String)] = [
+        ("最高（100）", "100"), ("高（95）", "95"), ("標準（90）", "90"), ("較小檔案（85）", "85"),
+    ]
+
+    /// The box an output is reduced to fit (never enlarged): the width only, any height.
+    var outputBox: CGSize {
+        CGSize(width: outputWidth > 0 ? CGFloat(outputWidth) : .infinity, height: .infinity)
+    }
+
     static let dateFormats: [(label: String, value: String)] = [
         ("2026.05.25", "ymd_dot"), ("2026-05-25", "ymd_dash"), ("2026/05/25", "ymd_slash"),
         ("25 May 2026", "dmy_text"), ("May 25, 2026", "mdy_text"),
@@ -87,7 +101,7 @@ struct Settings: Equatable {
         o.thickness = thickness
         o.style = FrameStyle(rawValue: styleCode) ?? .white
         o.corner = cornerPerMille / 1000
-        o.quality = 0.95
+        o.quality = Double(outputQuality) / 100
         if let lut { o.lut = lut; o.lutIntensity = lutIntensity }
         return o
     }
@@ -128,6 +142,9 @@ struct Settings: Equatable {
         var d = footerOn ? footerOptions : [:]
         d["ratio"] = ratio; d["thickness"] = thickness; d["style"] = styleCode; d["corner"] = cornerPerMille
         // only when a look is used, so outputs made without one keep matching earlier versions
+        // non-default output size / quality only, for the same reason
+        if outputWidth != 0 { d["out_width"] = outputWidth }
+        if outputQuality != 95 { d["out_quality"] = outputQuality }
         if let lut { d["lut"] = lut.digest; d["lut_amount"] = lutIntensity }
         return d
     }
@@ -142,7 +159,7 @@ struct Settings: Equatable {
             "divider": divider, "center_divider": centerDivider, "main_lens": mainLens, "bold": bold,
             "date_format": dateFormat, "exposure_items": exposureItems, "exposure_order": exposureOrder,
             "font": font, "text_scale": textScale, "logo_scale": logoScale, "height_scale": heightScale,
-            "lut": lutName, "lut_amount": lutIntensity,
+            "lut": lutName, "lut_amount": lutIntensity, "out_width": outputWidth, "out_quality": outputQuality,
             "color_choice": colorChoice, "custom_color": customColor, "style": style.json, "focal_split": true,
         ]
     }
@@ -188,6 +205,10 @@ struct Settings: Equatable {
         heightScale = num("height_scale", 0.6, 2.5, heightScale)
         if let n = o["lut"] as? String, LUTLibrary.url(for: n, in: URL(fileURLWithPath: "/")) != nil { lutName = n }
         lutIntensity = num("lut_amount", 0, 1, lutIntensity)
+        if let n = o["out_width"] as? Int, Self.outputWidths.contains(where: { $0.value == String(n) }) { outputWidth = n }
+        if let n = o["out_quality"] as? Int, Self.outputQualities.contains(where: { $0.value == String(n) }) {
+            outputQuality = n
+        }
         colorChoice = pick("color_choice", Settings.colors.map(\.value), colorChoice)
         if let c = o["custom_color"] as? String, c.count == 7, c.hasPrefix("#"),
            c.dropFirst().allSatisfy({ $0.isASCII && $0.isHexDigit }) { customColor = c.uppercased() }
