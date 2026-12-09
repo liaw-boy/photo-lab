@@ -65,19 +65,15 @@ struct StyleEditorView: View {
             Text("把下方的項目拖進區塊，改了立刻套用")
                 .font(.system(size: 12)).foregroundStyle(Paper.muted)
             Spacer()
-            Menu {
-                Section("從現成樣式開始（會取代目前的設定）") {
-                    ForEach(Presets.footerLooks, id: \.name) { look in
-                        Button(look.name) { model.startStyle(from: look.name) }
-                    }
-                }
-            } label: {
+            PaperDropdown(entries: [.header("從現成樣式開始（會取代目前的設定）")]
+                          + Presets.footerLooks.map { look in .item(look.name) { model.startStyle(from: look.name) } },
+                          accessibility: "樣式") {
                 HStack(spacing: 6) {
                     Text("樣式：").foregroundStyle(Paper.muted)
                     Text(model.styleName).fontWeight(.semibold)
                 }
             }
-            .menuStyle(.button).buttonStyle(PaperButtonStyle(compact: true)).fixedSize()
+            .fixedSize()
             .help("目前使用的樣式。選單可以改從現成的樣式開始")
             Toggle("右側加分隔線", isOn: Binding(
                 get: { style.divider },
@@ -102,7 +98,7 @@ struct StyleEditorView: View {
                     Text(t.label)
                 }
                 .padding(.horizontal, 10).frame(height: Paper.controlHeight)
-                .background(Color.white, in: RoundedRectangle(cornerRadius: Paper.controlRadius))
+                .background(Paper.surface, in: RoundedRectangle(cornerRadius: Paper.controlRadius))
                 .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink, lineWidth: Paper.thin))
                 .draggable("photolab-token:\(t.token)")
             }
@@ -119,7 +115,7 @@ struct StyleEditorView: View {
 
     private var previewStrip: some View {
         ZStack {
-            Rectangle().fill(Color(white: 0.88))
+            Rectangle().fill(Paper.fill)
             if let img = strip {
                 Image(nsImage: img).resizable().interpolation(.high).scaledToFit().padding(.horizontal, Paper.pad)
             } else {
@@ -152,11 +148,11 @@ struct StyleEditorView: View {
                     Button { model.editStyle { $0.modify(name) { $0.logo = "none" } } } label: {
                         Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
                     }
-                    .buttonStyle(.plain).foregroundStyle(Paper.muted)
+                    .buttonStyle(.plain).foregroundStyle(Paper.muted).accessibilityLabel("移除 logo")
                     .help("移除；要放回去，把「品牌 logo」拖進某一行")
                 }
                 .padding(.horizontal, 10).frame(height: Paper.compactHeight)
-                .background(Color.white, in: RoundedRectangle(cornerRadius: Paper.controlRadius))
+                .background(Paper.surface, in: RoundedRectangle(cornerRadius: Paper.controlRadius))
                 .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink, lineWidth: Paper.thin))
             }
             ForEach(Array(blk.lines.enumerated()), id: \.offset) { i, ln in
@@ -174,7 +170,7 @@ struct StyleEditorView: View {
         .toggleStyle(PaperCheckboxStyle())
         .padding(Paper.pad)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: Paper.radius))
+        .background(Paper.surface, in: RoundedRectangle(cornerRadius: Paper.radius))
         .overlay(RoundedRectangle(cornerRadius: Paper.radius).stroke(Paper.ink, lineWidth: Paper.line))
         .simultaneousGesture(TapGesture().onEnded { activeBlock = name })
         .dropDestination(for: String.self) { items, _ in      // anywhere on the card, also when it has no line yet
@@ -206,7 +202,7 @@ struct StyleEditorView: View {
                     model.editStyle { $0.modify(block) { $0.lines.remove(at: li) } }
                     selection = nil
                 } label: { Image(systemName: "trash") }
-                .buttonStyle(.plain).foregroundStyle(Paper.muted).help("刪除這一行")
+                .buttonStyle(.plain).foregroundStyle(Paper.muted).help("刪除這一行").accessibilityLabel("刪除這一行")
             }
             FlowLayout(spacing: 6) {
                 ForEach(Array(ln.items.enumerated()), id: \.offset) { ii, token in
@@ -231,18 +227,18 @@ struct StyleEditorView: View {
             }
 
             HStack(spacing: Paper.inner) {
-                Menu {
-                    ForEach(sizeChoices, id: \.value) { s in
-                        Button(s.label) { model.editStyle { $0.modify(block) { $0.lines[li].size = s.value } } }
-                    }
-                } label: { Text("字級 " + (sizeChoices.first { $0.value == ln.size }?.label ?? "\(ln.size)%")) }
-                .menuStyle(.button).buttonStyle(PaperButtonStyle(compact: true)).fixedSize()
-                Menu {
-                    ForEach(toneChoices, id: \.value) { t in
-                        Button(t.label) { model.editStyle { $0.modify(block) { $0.lines[li].color = t.value } } }
-                    }
-                } label: { Text("顏色 " + (toneChoices.first { $0.value == ln.color }?.label ?? ln.color)) }
-                .menuStyle(.button).buttonStyle(PaperButtonStyle(compact: true)).fixedSize()
+                PaperDropdown(entries: sizeChoices.map { s in
+                    .item(s.label, checked: s.value == ln.size) { model.editStyle { $0.modify(block) { $0.lines[li].size = s.value } } }
+                }, accessibility: "字級") {
+                    Text("字級 " + (sizeChoices.first { $0.value == ln.size }?.label ?? "\(ln.size)%"))
+                }
+                .fixedSize()
+                PaperDropdown(entries: toneChoices.map { t in
+                    .item(t.label, checked: t.value == ln.color) { model.editStyle { $0.modify(block) { $0.lines[li].color = t.value } } }
+                }, accessibility: "顏色") {
+                    Text("顏色 " + (toneChoices.first { $0.value == ln.color }?.label ?? ln.color))
+                }
+                .fixedSize()
                 Toggle("粗體", isOn: Binding(get: { ln.bold },
                     set: { v in model.editStyle { $0.modify(block) { $0.lines[li].bold = v } } }))
                 Toggle("加線", isOn: Binding(get: { ln.sep == "divider" },
@@ -260,21 +256,21 @@ struct StyleEditorView: View {
         let selected = selection == id
         return HStack(spacing: 6) {
             if selected && ii > 0 {
-                Button { move(block, li, ii, -1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain)
+                Button { move(block, li, ii, -1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain).accessibilityLabel("往前移")
             }
             Image(systemName: tokenSymbols[token] ?? "text.alignleft").font(.system(size: 11))
             Text(tokenLabels.first { $0.token == token }?.label ?? token)
             if selected && ii < count - 1 {
-                Button { move(block, li, ii, 1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain)
+                Button { move(block, li, ii, 1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain).accessibilityLabel("往後移")
             }
             Button {
                 model.editStyle { $0.modify(block) { $0.lines[li].items.remove(at: ii) } }
                 selection = nil
             } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
-            .buttonStyle(.plain).foregroundStyle(Paper.muted)
+            .buttonStyle(.plain).foregroundStyle(Paper.muted).accessibilityLabel("移除這個項目")
         }
         .padding(.horizontal, 10).frame(height: Paper.compactHeight)
-        .background(selected ? Paper.fill : Color.white, in: RoundedRectangle(cornerRadius: Paper.controlRadius))
+        .background(selected ? Paper.fill : Paper.surface, in: RoundedRectangle(cornerRadius: Paper.controlRadius))
         .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink, lineWidth: Paper.thin))
         .overlay(alignment: .leading) {
             if dropTarget == id {

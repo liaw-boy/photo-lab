@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import AppKit
 import Foundation
 import Observation
@@ -41,6 +42,8 @@ struct OverwritePrompt: Identifiable {
     let different: Int
     let numbered: Int          // new outputs that get -2, -3 ... (another file already has the plain name)
     let legacy: Int            // of `existing`: outputs from before 1.2, matched by name only
+    let items: [PhotoItem]     // the photos counted above: the answer applies to these, not to a later selection
+    let out: URL
 }
 
 /// What an export does with an output file that already exists (Lightroom's 既有檔案).
@@ -56,6 +59,31 @@ extension ExistingFiles {
 }
 
 /// Where logos/ and fonts/ are: PHOTOLAB_ROOT, the repository this binary was built in, or Application Support.
+/// The user's `.cube` files (next to settings.json), loaded once per file version; used from render tasks too.
+enum LUTStore {
+    static var dir: URL { SavedState.fileURL.deletingLastPathComponent().appendingPathComponent("luts", isDirectory: true) }
+
+    private struct Entry { let stamp: [AnyHashable]; let lut: CubeLUT? }
+    nonisolated(unsafe) private static var cache: [String: Entry] = [:]
+    private static let lock = NSLock()
+
+    static func names() -> [String] { LUTLibrary.names(in: dir) }
+
+    /// The table for a stored name; nil when it is missing, unsafe or not a valid `.cube`.
+    static func load(_ name: String) -> CubeLUT? {
+        guard let url = LUTLibrary.url(for: name, in: dir),
+              let a = try? FileManager.default.attributesOfItem(atPath: url.path),
+              (a[.type] as? FileAttributeType) == .typeRegular else { return nil }
+        let stamp: [AnyHashable] = [a[.modificationDate] as? Date ?? .distantPast, a[.size] as? Int ?? -1]
+        lock.lock(); defer { lock.unlock() }
+        if let e = cache[name], e.stamp == stamp { return e.lut }
+        let lut = try? CubeLUT.load(url: url)
+        if cache.count > 16 { cache.removeAll() }
+        cache[name] = Entry(stamp: stamp, lut: lut)
+        return lut
+    }
+}
+
 enum AppPaths {
     /// The app icon picture: inside the .app bundle, or assets/ of the repository during development.
     static func iconURL() -> URL {
@@ -111,6 +139,7 @@ final class AppModel {
         didSet {
             guard settings != oldValue else { return }
             if settings.layout != "custom" { styleBase = nil }
+            resetUndo = nil                     // a later change makes 復原 meaningless
             schedulePreview(); scheduleSave()
         }
     }
@@ -152,11 +181,15 @@ final class AppModel {
     private(set) var sourceKey = Data()
     private let sourceIDs = SourceIDCache()
     var preview: NSImage?
-    var previewNote = "還沒有照片：按左邊的「選擇」加入資料夾或照片"
+    var previewNote = "還沒有照片：把資料夾或照片拖進這個視窗，或從左邊「來源與輸出」加入"
     var status = "待機中"
     var exporting = false
     var progress = 0.0
     var overwritePrompt: OverwritePrompt?
+    /// Output folder of the last finished export (for 在 Finder 顯示).
+    var lastExportDir: URL?
+    /// What 重設 replaced, so that it can be undone until the settings change again.
+    private(set) var resetUndo: (settings: Settings, preset: String, checked: [URL: Bool])?
     var fonts: [(key: String, label: String)] = []
     /// Pixels available to the preview (view size x screen scale); the render is reduced to fit it exactly.
     var previewTarget = CGSize(width: 1400, height: 1400) { didSet { if previewTarget != oldValue { requestPreview() } } }
@@ -261,7 +294,11 @@ final class AppModel {
             guard FileManager.default.fileExists(atPath: u.path, isDirectory: &isDir) else { continue }
             if isDir.boolValue {
                 let f = u.standardizedFileURL
-                if !folders.contains(where: { $0.standardizedFileURL == f }), folders.count < SavedState.maxFolders {
+                if !folders.contains(where: { $0.standardizedFileURL == f }) {
+                    guard folders.count < SavedState.maxFolders else {
+                        status = "來源資料夾已達上限 \(SavedState.maxFolders) 個"
+                        continue
+                    }
                     folders.append(f)
                 }
                 lastFolder = f
@@ -293,7 +330,7 @@ final class AppModel {
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = true
-        panel.allowedContentTypes = [.jpeg, .png, .tiff]
+        panel.allowedContentTypes = [.jpeg, .png, .tiff, .heic, .heif]
         if panel.runModal() == .OK { add(urls: panel.urls) }
     }
 
@@ -382,7 +419,7 @@ final class AppModel {
         }
         status = photos.isEmpty ? "這裡沒有可用的照片" : "已載入 \(photos.count) 張"
         if selected == nil || !photos.contains(where: { $0.url == selected }) { selected = photos.first?.url }
-        if photos.isEmpty { preview = nil; previewSource = nil; previewNote = "這裡沒有 JPEG / PNG / TIFF 照片" }
+        if photos.isEmpty { preview = nil; previewSource = nil; previewNote = "這裡沒有 JPEG / PNG / TIFF / HEIC 照片" }
         loadThumbs()
     }
 
@@ -409,7 +446,9 @@ final class AppModel {
     /// 重設: back to the plain look - a white border only (no rounded corners, no camera footer) - with every photo
     /// ticked again and the 完成 / 失敗 / 略過 marks cleared. Sources and the output folder stay.
     func reset() {
+        let before = (settings, presetName, Dictionary(photos.map { ($0.url, $0.checked) }, uniquingKeysWith: { a, _ in a }))
         settings = Settings()
+        resetUndo = before
         presetName = Presets.placeholder
         styleBase = nil
         for i in photos.indices { photos[i].checked = true; photos[i].mark = .none }
@@ -417,6 +456,37 @@ final class AppModel {
         zoom = 1
         status = "已重設：只加白邊"
     }
+
+    func undoReset() {
+        guard let u = resetUndo else { return }
+        resetUndo = nil
+        settings = u.settings
+        presetName = u.preset
+        for i in photos.indices { photos[i].checked = u.checked[photos[i].url] ?? true }
+        status = "已復原重設前的設定"
+    }
+
+    /// File names that occur more than once in the list (photos of different folders): their tiles show the folder.
+    var duplicateNames: Set<String> {
+        var seen = Set<String>(), dup = Set<String>()
+        for p in photos where !seen.insert(p.name).inserted { dup.insert(p.name) }
+        return dup
+    }
+
+    /// ← / →: the previous / next photo of the strip.
+    func selectStep(_ d: Int) {
+        guard !photos.isEmpty else { return }
+        let at = photos.firstIndex(where: { $0.url == selected }) ?? (d > 0 ? -1 : photos.count)
+        selected = photos[min(photos.count - 1, max(0, at + d))].url
+    }
+
+    /// Space: tick / untick the selected photo.
+    func toggleSelectedChecked() {
+        guard let i = photos.firstIndex(where: { $0.url == selected }) else { return }
+        photos[i].checked.toggle()
+    }
+
+    func reveal(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
 
     // MARK: presets
 
@@ -512,7 +582,44 @@ final class AppModel {
         settings = s
     }
 
-    // MARK: style files
+    // MARK: looks (LUT)
+
+    var lutNames: [String] = []
+
+    func refreshLUTs() { lutNames = LUTStore.names() }
+
+    func openLUTFolder() {
+        let dir = LUTStore.dir
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(dir)
+    }
+
+    /// Copies chosen `.cube` files into the LUT folder after checking them; never replaces a file there.
+    func importLUTs() {
+        let panel = NSOpenPanel()
+        panel.title = "加入 LUT（.cube）"
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [UTType(filenameExtension: CubeLUT.fileExtension) ?? .data]
+        guard panel.runModal() == .OK else { return }
+        let fm = FileManager.default, dir = LUTStore.dir
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        var added: [String] = [], bad = 0, existed = 0
+        for url in panel.urls.prefix(200) {
+            // write the very bytes that were checked; .withoutOverwriting never replaces a file there
+            guard let data = try? CubeLUT.read(url: url), (try? CubeLUT.parse(data)) != nil,
+                  let dest = LUTLibrary.url(for: url.lastPathComponent, in: dir) else { bad += 1; continue }
+            if fm.fileExists(atPath: dest.path) { existed += 1; continue }
+            if (try? data.write(to: dest, options: .withoutOverwriting)) != nil { added.append(dest.lastPathComponent) } else { bad += 1 }
+        }
+        refreshLUTs()
+        if settings.lutName.isEmpty, let first = added.first { settings.lutName = first }
+        var parts = ["加入 \(added.count) 個 LUT"]
+        if existed > 0 { parts.append("\(existed) 個同名已存在（未覆蓋）") }
+        if bad > 0 { parts.append("\(bad) 個不是可用的 3D .cube") }
+        status = parts.joined(separator: "，")
+    }
+
 
     func exportStyle() {
         let panel = NSSavePanel()
@@ -634,6 +741,16 @@ final class AppModel {
         outputDir = url
     }
 
+    /// The output folder must not be, contain or lie inside a source: the listed folders and the folders the
+    /// photos really are in (imported files, a folder that could not be added).
+    private static func conflicts(_ items: [PhotoItem], _ folders: [URL], _ out: URL) -> Bool {
+        let dirs = Set(items.map { $0.url.deletingLastPathComponent().standardizedFileURL })
+        return (folders + dirs).contains { Files.conflict($0, out) }
+    }
+
+    /// Something modal is going on: adding sources or changing the selection now would change what is exported.
+    var busy: Bool { exporting || planning || overwritePrompt != nil }
+
     /// Checks the rules, then works out in the background where each photo goes (its own earlier output, or a
     /// new name: see `ExportPlan`), asks about earlier outputs when 既有檔案 is 每次詢問, and runs.
     func export() {
@@ -642,7 +759,7 @@ final class AppModel {
         guard !items.isEmpty else { status = "沒有勾選的照片"; return }
         if outputDir == nil { chooseOutput() }
         guard let out = outputDir else { return }
-        for f in folders where Files.conflict(f, out) {
+        guard !Self.conflicts(items, folders, out) else {
             status = "輸出資料夾不能和來源資料夾相同或互相包含"
             return
         }
@@ -659,7 +776,8 @@ final class AppModel {
                 }
                 if existing > 0 {
                     self.overwritePrompt = OverwritePrompt(existing: existing, different: different,
-                                                           numbered: self.numberedCount(items, entries), legacy: legacy)
+                                                           numbered: self.numberedCount(items, entries), legacy: legacy,
+                                                           items: items, out: out)
                     return
                 }
             }
@@ -670,9 +788,14 @@ final class AppModel {
     /// The answer to the prompt: .overwrite, .rename or .skip, or nil to cancel. Planned again, in case the
     /// folder changed while the prompt was open.
     func resolveOverwrite(_ choice: ExistingFiles?) {
+        let prompt = overwritePrompt
         overwritePrompt = nil
-        guard let choice, choice != .ask, let out = outputDir, !exporting, !planning else { return }
-        let items = photos.filter(\.checked)
+        guard let choice, choice != .ask, let prompt, !exporting, !planning else { return }
+        let items = prompt.items, out = prompt.out
+        guard !Self.conflicts(items, folders, out) else {
+            status = "輸出資料夾不能和來源資料夾相同或互相包含"
+            return
+        }
         plan(items, out: out) { [weak self] entries, _ in
             self?.run(items: items, entries: entries, out: out, policy: choice)
         }
@@ -711,8 +834,9 @@ final class AppModel {
         exportTask = Task.detached(priority: .userInitiated) { [weak self] in
             var done = 0, copies = 0, numbered = 0, failed = 0, skipped = 0
             var reasons: [String: Int] = [:]
+            var stopped = false
             for (n, ((item, entry), action)) in zip(zip(items, entries), actions).enumerated() {
-                if Task.isCancelled { break }
+                if Task.isCancelled { stopped = true; break }
                 var mark = PhotoItem.Mark.done
                 if action == .skip {
                     skipped += 1; mark = .skipped
@@ -769,7 +893,7 @@ final class AppModel {
                     model.status = "匯出中 \(n + 1) / \(items.count)"
                 }
             }
-            let (d, c, nb, sk, f) = (done, copies, numbered, skipped, failed)
+            let (d, c, nb, sk, f, halted) = (done, copies, numbered, skipped, failed, stopped)
             let why = reasons.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)" }.joined(separator: "、")
             guard let model = self else { return }
             await MainActor.run {
@@ -777,7 +901,8 @@ final class AppModel {
                 var notes: [String] = []
                 if c > 0 { notes.append("\(c) 張自動改名") }
                 if nb > 0 { notes.append("\(nb) 張因已有同名檔案而加上編號") }
-                model.status = "完成 \(d) 張" + (notes.isEmpty ? "" : "（" + notes.joined(separator: "，") + "）")
+                model.lastExportDir = d > 0 ? out : nil
+                model.status = (halted ? "已停止，已完成 \(d) 張、未處理 \(items.count - d - sk - f) 張" : "完成 \(d) 張") + (notes.isEmpty ? "" : "（" + notes.joined(separator: "，") + "）")
                     + (sk > 0 ? "，略過 \(sk) 張（已存在）" : "")
                     + (f > 0 ? "，失敗 \(f) 張（\(why)）" : "")
                 model.exportedCounts = [:]              // out of date now; the source manager counts again

@@ -1,12 +1,20 @@
 import SwiftUI
 
-/// The paper-wireframe look: white cards with black outlines, outlined buttons, a solid black main button, grey
-/// selected segments, system font, always light.
+/// The paper-wireframe look: cards with ink outlines, outlined buttons, a solid ink main button, grey selected
+/// segments, system font. Every colour has a light and a dark value and follows the window's appearance.
 enum Paper {
-    static let ink = Color(red: 0.047, green: 0.047, blue: 0.047)
-    static let bg = Color(red: 0.94, green: 0.94, blue: 0.94)
-    static let fill = Color(red: 0.93, green: 0.93, blue: 0.93)
-    static let muted = Color(red: 0.43, green: 0.43, blue: 0.43)
+    private static func dyn(_ light: CGFloat, _ dark: CGFloat) -> Color {
+        Color(nsColor: NSColor(name: nil) { a in
+            NSColor(white: a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light, alpha: 1)
+        })
+    }
+    static let ink = dyn(0.047, 0.92)       // outlines, text, solid buttons
+    static let onInk = dyn(1, 0.08)         // text and ticks drawn on ink
+    static let surface = dyn(1, 0.17)       // cards and controls
+    static let bg = dyn(0.94, 0.11)         // window
+    static let fill = dyn(0.93, 0.24)       // quiet fills inside a card
+    static let muted = dyn(0.43, 0.62)
+    static let canvas = dyn(0.85, 0.06)     // behind the preview
     static let line: CGFloat = 1.5          // outline of a card
     static let thin: CGFloat = 1.0          // outline of a control inside a card
     static let radius: CGFloat = 12         // card corner
@@ -33,7 +41,7 @@ struct PaperCard<Content: View>: View {
         .font(.system(size: 13))
         .padding(Paper.pad)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: Paper.radius))
+        .background(Paper.surface, in: RoundedRectangle(cornerRadius: Paper.radius))
         .overlay(RoundedRectangle(cornerRadius: Paper.radius).stroke(Paper.ink, lineWidth: Paper.line))
     }
 }
@@ -41,21 +49,22 @@ struct PaperCard<Content: View>: View {
 struct PaperButtonStyle: ButtonStyle {
     var filled = false
     var compact = false
+    var destructive = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 13, weight: filled ? .bold : .regular))
-            .foregroundStyle(filled ? Color.white : Paper.ink)
+            .foregroundStyle(destructive ? Color.red : filled ? Paper.onInk : Paper.ink)
             .padding(.horizontal, 12)
             .frame(height: compact ? Paper.compactHeight : Paper.controlHeight)
-            .background(filled ? Paper.ink : (configuration.isPressed ? Paper.fill : Color.white),
+            .background(filled ? Paper.ink : (configuration.isPressed ? Paper.fill : Paper.surface),
                         in: RoundedRectangle(cornerRadius: Paper.controlRadius))
             .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink, lineWidth: Paper.thin))
             .opacity(configuration.isPressed ? 0.85 : 1)
     }
 }
 
-/// Check box: a rounded square with the same ink outline as the cards, filled with a white tick when on.
+/// Check box: a rounded square with the same ink outline as the cards, filled with an onInk tick when on.
 struct PaperCheckboxStyle: ToggleStyle {
     @Environment(\.isEnabled) private var enabled
 
@@ -64,10 +73,10 @@ struct PaperCheckboxStyle: ToggleStyle {
             HStack(spacing: 8) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 4.5)
-                        .fill(configuration.isOn ? Paper.ink : Color.white)
+                        .fill(configuration.isOn ? Paper.ink : Paper.surface)
                     RoundedRectangle(cornerRadius: 4.5).stroke(Paper.ink, lineWidth: Paper.line)
                     if configuration.isOn {
-                        Image(systemName: "checkmark").font(.system(size: 9.5, weight: .heavy)).foregroundStyle(.white)
+                        Image(systemName: "checkmark").font(.system(size: 9.5, weight: .heavy)).foregroundStyle(Paper.onInk)
                     }
                 }
                 .frame(width: 17, height: 17)
@@ -90,7 +99,7 @@ struct PaperSwitchStyle: ToggleStyle {
                 ZStack(alignment: configuration.isOn ? .trailing : .leading) {
                     Capsule().fill(configuration.isOn ? Paper.ink : Paper.fill)
                     Capsule().stroke(Paper.ink, lineWidth: Paper.line)
-                    Circle().fill(Color.white)
+                    Circle().fill(Paper.surface)
                         .overlay(Circle().stroke(Paper.ink, lineWidth: configuration.isOn ? 0 : Paper.thin))
                         .frame(width: 16, height: 16).padding(.horizontal, 3)
                 }
@@ -115,10 +124,10 @@ struct RatioTile: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                RatioGlyph(value: value, color: selected ? .white : Paper.ink).frame(width: 28, height: 28)
+                RatioGlyph(value: value, color: selected ? Paper.onInk : Paper.ink).frame(width: 28, height: 28)
                 Text(label).font(.system(size: 11, weight: selected ? .bold : .regular))
             }
-            .foregroundStyle(selected ? Color.white : Paper.ink)
+            .foregroundStyle(selected ? Paper.onInk : Paper.ink)
             .frame(maxWidth: .infinity).frame(height: 54)
             .background(selected ? Paper.ink : Paper.fill, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Paper.ink, lineWidth: Paper.thin))
@@ -161,30 +170,7 @@ struct RatioGlyph: View {
     }
 }
 
-/// A drop-down that always shows the current choice.
-struct PaperMenu: View {
-    let title: String
-    let options: [(label: String, value: String)]
-    @Binding var selection: String
-
-    var body: some View {
-        HStack {
-            if !title.isEmpty { Text(title).font(.system(size: 12)) }
-            Menu {
-                ForEach(options, id: \.value) { o in
-                    Button(o.label) { selection = o.value }
-                }
-            } label: {
-                Text(options.first(where: { $0.value == selection })?.label ?? "")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .menuStyle(.button)
-            .buttonStyle(PaperButtonStyle(compact: true))
-        }
-    }
-}
-
-/// Segmented control in the macOS manner: a grey track with a white thumb that slides (spring) to the chosen segment.
+/// Segmented control in the macOS manner: a grey track with a surface thumb that slides (spring) to the chosen segment.
 struct PaperSegmented<Value: Hashable>: View {
     let options: [(label: String, value: Value)]
     @Binding var selection: Value
@@ -196,26 +182,29 @@ struct PaperSegmented<Value: Hashable>: View {
             ForEach(options.indices, id: \.self) { i in
                 let o = options[i]
                 let on = o.value == selection
-                Text(o.label)
-                    .font(.system(size: 13, weight: on ? .semibold : .regular))
-                    .foregroundStyle(Paper.ink)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: Paper.compactHeight - 4)
-                    .background {
-                        if on {
-                            RoundedRectangle(cornerRadius: Paper.controlRadius - 2, style: .continuous)
-                                .fill(Color.white)
-                                .shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
-                                .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius - 2, style: .continuous)
-                                    .stroke(Paper.ink.opacity(0.12), lineWidth: 0.5))
-                                .matchedGeometryEffect(id: "thumb", in: thumb)
+                Button {
+                    guard !on else { return }
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) { selection = o.value }
+                } label: {
+                    Text(o.label)
+                        .font(.system(size: 13, weight: on ? .semibold : .regular))
+                        .foregroundStyle(Paper.ink)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: Paper.compactHeight - 4)
+                        .background {
+                            if on {
+                                RoundedRectangle(cornerRadius: Paper.controlRadius - 2, style: .continuous)
+                                    .fill(Paper.surface)
+                                    .shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
+                                    .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius - 2, style: .continuous)
+                                        .stroke(Paper.ink.opacity(0.12), lineWidth: 0.5))
+                                    .matchedGeometryEffect(id: "thumb", in: thumb)
+                            }
                         }
-                    }
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        guard enabled, !on else { return }
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) { selection = o.value }
-                    }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
         .padding(2)
@@ -223,9 +212,7 @@ struct PaperSegmented<Value: Hashable>: View {
         .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius, style: .continuous)
             .stroke(Paper.ink, lineWidth: Paper.thin))
         .opacity(enabled ? 1 : 0.4)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(options.first(where: { $0.value == selection })?.label ?? "")
-        .accessibilityAddTraits(.isButton)
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -269,5 +256,288 @@ extension Color {
         let c = NSColor(self).usingColorSpace(.sRGB) ?? .black
         return String(format: "#%02X%02X%02X", Int((c.redComponent * 255).rounded()),
                       Int((c.greenComponent * 255).rounded()), Int((c.blueComponent * 255).rounded()))
+    }
+}
+
+// MARK: own controls (no system text field / menu / slider / alert look)
+
+/// Text field: a plain field inside the same outlined box as the buttons; the outline thickens while typing.
+struct PaperTextField: View {
+    let placeholder: String
+    @Binding var text: String
+    var limit: Int?
+    var onSubmit: () -> Void = {}
+    var autofocus = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Paper.muted))
+            .textFieldStyle(.plain)
+            .font(.system(size: 13))
+            .foregroundStyle(Paper.ink)
+            .focused($focused)
+            .onSubmit(onSubmit)
+            .onChange(of: text) { _, t in if let limit, t.count > limit { text = String(t.prefix(limit)) } }
+            .padding(.horizontal, 10).frame(height: Paper.controlHeight)
+            .background(Paper.surface, in: RoundedRectangle(cornerRadius: Paper.controlRadius))
+            .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius)
+                .stroke(Paper.ink, lineWidth: focused ? 2 : Paper.thin))
+            .accessibilityLabel(placeholder)
+            .onAppear { if autofocus { DispatchQueue.main.async { focused = true } } }
+    }
+}
+
+/// Slider: an outlined track filled with ink up to a round knob. Drag or click anywhere on it; ← → (and VoiceOver)
+/// move it by `step`.
+struct PaperSlider: View {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    var step: Double = 1
+    let label: String
+    var valueText: String?
+    @Environment(\.isEnabled) private var enabled
+    @FocusState private var focused: Bool
+    private let knob: CGFloat = 16
+
+    var body: some View {
+        GeometryReader { g in
+            let span = max(1, g.size.width - knob)
+            let t = CGFloat(min(1, max(0, (value - range.lowerBound) / (range.upperBound - range.lowerBound))))
+            ZStack(alignment: .leading) {
+                Capsule().fill(Paper.fill).frame(height: 6)
+                    .overlay(Capsule().stroke(Paper.ink.opacity(0.6), lineWidth: Paper.thin))
+                Capsule().fill(Paper.ink).frame(width: knob / 2 + t * span, height: 6)
+                Circle().fill(Paper.surface)
+                    .overlay(Circle().stroke(Paper.ink, lineWidth: focused ? 3 : Paper.line))
+                    .frame(width: knob, height: knob)
+                    .offset(x: t * span)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                guard enabled else { return }
+                let f = Double(min(1, max(0, (v.location.x - knob / 2) / span)))
+                value = range.lowerBound + f * (range.upperBound - range.lowerBound)
+            })
+        }
+        .frame(height: 20)
+        .focusable()
+        .focusEffectDisabled()
+        .focused($focused)
+        .onKeyPress(.leftArrow) { nudge(-step); return .handled }
+        .onKeyPress(.rightArrow) { nudge(step); return .handled }
+        .opacity(enabled ? 1 : 0.4)
+        .accessibilityElement()
+        .accessibilityLabel(label)
+        .accessibilityValue(valueText ?? String(format: "%g", value))
+        .accessibilityAdjustableAction { d in
+            switch d {
+            case .increment: nudge(step)
+            case .decrement: nudge(-step)
+            @unknown default: break
+            }
+        }
+    }
+
+    private func nudge(_ d: Double) { value = min(range.upperBound, max(range.lowerBound, value + d)) }
+}
+
+/// One line of a `PaperDropdown`: a choice (ticked when current), a section header or a divider.
+struct MenuEntry {
+    enum Kind { case item, header, divider }
+    var kind = Kind.item
+    var label = ""
+    var checked = false
+    var action: () -> Void = {}
+
+    static func item(_ label: String, checked: Bool = false, _ action: @escaping () -> Void) -> MenuEntry {
+        MenuEntry(label: label, checked: checked, action: action)
+    }
+    static func header(_ label: String) -> MenuEntry { MenuEntry(kind: .header, label: label) }
+    static let divider = MenuEntry(kind: .divider)
+}
+
+/// Drop-down drawn in the app's own style: an outlined button that opens a card of choices.
+/// ↑ ↓ move, Return picks, Esc closes; the mouse highlights the row under it.
+struct PaperDropdown<Label: View>: View {
+    let entries: [MenuEntry]
+    var compact = true
+    var accessibility = ""
+    @ViewBuilder var label: Label
+    @State private var open = false
+    @State private var hot: Int?
+    @FocusState private var listFocused: Bool
+
+    var body: some View {
+        Button { open.toggle() } label: {
+            HStack(spacing: 6) {
+                label
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                    .rotationEffect(.degrees(open ? 180 : 0))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PaperButtonStyle(compact: compact))
+        .accessibilityLabel(accessibility)
+        .accessibilityValue(entries.first(where: { $0.checked })?.label ?? "")
+        .popover(isPresented: $open, arrowEdge: .bottom) { list }
+    }
+
+    private var picks: [Int] { entries.indices.filter { entries[$0].kind == .item } }
+
+    private var list: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 1) {
+                ForEach(entries.indices, id: \.self) { i in row(i) }
+            }
+            .padding(6)
+        }
+        .frame(minWidth: 220, idealHeight: min(CGFloat(entries.count) * 28 + 12, 380), maxHeight: 380)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Paper.surface)
+        .focusable()
+        .focusEffectDisabled()
+        .focused($listFocused)
+        .onKeyPress(.downArrow) { move(1); return .handled }
+        .onKeyPress(.upArrow) { move(-1); return .handled }
+        .onKeyPress(.return) { if let hot { pick(hot) }; return .handled }
+        .onAppear {
+            hot = entries.firstIndex(where: { $0.kind == .item && $0.checked }) ?? picks.first
+            DispatchQueue.main.async { listFocused = true }
+        }
+    }
+
+    @ViewBuilder private func row(_ i: Int) -> some View {
+        let e = entries[i]
+        switch e.kind {
+        case .divider:
+            Rectangle().fill(Paper.ink.opacity(0.15)).frame(height: 1).padding(.vertical, 4)
+        case .header:
+            Text(e.label).font(.system(size: 11, weight: .semibold)).foregroundStyle(Paper.muted)
+                .padding(.horizontal, 8).padding(.top, i == 0 ? 2 : 8).padding(.bottom, 2)
+        case .item:
+            Button { pick(i) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).opacity(e.checked ? 1 : 0)
+                    Text(e.label).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .font(.system(size: 13, weight: e.checked ? .semibold : .regular))
+                .foregroundStyle(hot == i ? Paper.onInk : Paper.ink)
+                .padding(.horizontal, 8).frame(height: 26)
+                .background(hot == i ? Paper.ink : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { if $0 { hot = i } }
+            .accessibilityAddTraits(e.checked ? .isSelected : [])
+        }
+    }
+
+    private func move(_ d: Int) {
+        let p = picks
+        guard !p.isEmpty else { return }
+        let at = hot.flatMap { p.firstIndex(of: $0) } ?? (d > 0 ? -1 : p.count)
+        hot = p[min(p.count - 1, max(0, at + d))]
+    }
+
+    private func pick(_ i: Int) {
+        open = false
+        let a = entries[i].action
+        DispatchQueue.main.async(execute: a)      // after the popover is gone (a choice may open a panel)
+    }
+}
+
+/// A drop-down that always shows the current choice.
+struct PaperMenu: View {
+    let title: String
+    let options: [(label: String, value: String)]
+    @Binding var selection: String
+
+    var body: some View {
+        HStack {
+            if !title.isEmpty { Text(title).font(.system(size: 12)) }
+            PaperDropdown(entries: options.map { o in .item(o.label, checked: o.value == selection) { selection = o.value } },
+                          accessibility: title) {
+                Text(options.first(where: { $0.value == selection })?.label ?? "").lineLimit(1)
+            }
+        }
+    }
+}
+
+/// A button of a `paperDialog`. `.primary` answers Return, `.cancel` answers Esc.
+struct DialogButton {
+    enum Role { case normal, primary, destructive, cancel }
+    let label: String
+    var role = Role.normal
+    var action: () -> Void = {}
+}
+
+/// Modal card over a dimmed window, in place of the system alert. Optional one-line text field.
+struct PaperDialogModifier: ViewModifier {
+    @Binding var isPresented: Bool
+    let title: String
+    let message: String
+    var field: (placeholder: String, text: Binding<String>)?
+    let buttons: [DialogButton]
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if isPresented {
+                ZStack {
+                    Color.black.opacity(0.28).ignoresSafeArea()
+                        .contentShape(Rectangle()).onTapGesture {}     // swallow clicks behind the card
+                    card.transition(.scale(scale: 0.96).combined(with: .opacity))
+                }
+            }
+        }
+        .animation(.easeOut(duration: 0.14), value: isPresented)
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title).font(.system(size: 16, weight: .bold))
+            if !message.isEmpty {
+                Text(message).font(.system(size: 13)).foregroundStyle(Paper.ink.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let field {
+                // Return goes to the primary button (.defaultAction); no onSubmit, so it cannot fire twice
+                PaperTextField(placeholder: field.placeholder, text: field.text, limit: 30, autofocus: true)
+            }
+            HStack(spacing: 8) {
+                Spacer()
+                ForEach(buttons.indices, id: \.self) { i in
+                    let b = buttons[i]
+                    Button(b.label) { press(b) }
+                        .buttonStyle(PaperButtonStyle(filled: b.role == .primary, destructive: b.role == .destructive))
+                        .keyboardShortcut(b.role == .primary ? .defaultAction : b.role == .cancel ? .cancelAction : nil)
+                }
+            }
+        }
+        .foregroundStyle(Paper.ink)
+        .padding(20)
+        .frame(width: 440)
+        .background(Paper.surface, in: RoundedRectangle(cornerRadius: Paper.radius + 2))
+        .overlay(RoundedRectangle(cornerRadius: Paper.radius + 2).stroke(Paper.ink, lineWidth: Paper.line))
+        .shadow(color: .black.opacity(0.25), radius: 18, y: 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityLabel(title)
+    }
+
+    private func press(_ b: DialogButton) {
+        isPresented = false
+        b.action()
+    }
+}
+
+extension View {
+    func paperDialog(_ title: String, isPresented: Binding<Bool>, message: String = "",
+                     field: (placeholder: String, text: Binding<String>)? = nil,
+                     buttons: [DialogButton]) -> some View {
+        modifier(PaperDialogModifier(isPresented: isPresented, title: title, message: message, field: field,
+                                     buttons: buttons))
     }
 }

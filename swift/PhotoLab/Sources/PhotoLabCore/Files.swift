@@ -4,7 +4,7 @@ import ImageIO
 
 /// Photo discovery, output naming and folder rules (`candidates`, `output_name`, `folders_conflict`).
 public enum Files {
-    public static let extensions: Set<String> = ["jpg", "jpeg", "png", "tif", "tiff"]
+    public static let extensions: Set<String> = ["jpg", "jpeg", "png", "tif", "tiff", "heic", "heif"]
 
     /// Regular, non-hidden, non-symlink image files directly inside `dir`, sorted by name.
     public static func photos(in dir: URL) -> [URL] {

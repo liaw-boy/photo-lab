@@ -8,12 +8,12 @@ import UniformTypeIdentifiers
 public enum Renderer {
     static let padDivisor = 200.0
     static let maxPixels = 150_000_000
-    static let acceptedTypes: Set<String> = ["public.jpeg", "public.png", "public.tiff"]
+    static let acceptedTypes: Set<String> = ["public.jpeg", "public.png", "public.tiff", "public.heic", "public.heif"]
     static let ciContext = CIContext(options: [.cacheIntermediates: false])
 
     // MARK: loading
 
-    /// Decodes a JPEG / PNG / TIFF with its EXIF orientation applied, at full resolution.
+    /// Decodes a JPEG / PNG / TIFF / HEIC with its EXIF orientation applied, at full resolution.
     public static func load(url: URL) throws -> CGImage {
         guard url.isFileURL,
               let src = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -44,6 +44,7 @@ public enum Renderer {
 
     public static func render(_ photo: CGImage, options o: RenderOptions, footer: FooterSpec? = nil,
                               resources: Resources? = nil) throws -> CGImage {
+        let photo = o.lut.map { $0.apply(to: photo, intensity: o.lutIntensity) } ?? photo
         let w = photo.width, h = photo.height
         let longEdge = max(w, h)
         let space = photo.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!

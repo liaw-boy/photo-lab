@@ -59,6 +59,28 @@ struct PhotoLabApp: App {
                         .disabled(!Updater.shared.canCheck)
                 }
             }
+            CommandGroup(replacing: .newItem) {
+                Button("加入資料夾…") { model.chooseFolder() }.keyboardShortcut("o").disabled(model.busy)
+                Button("匯入照片…") { model.choosePhotos() }.keyboardShortcut("o", modifiers: [.command, .shift])
+                    .disabled(model.busy)
+                Divider()
+                Button("匯出勾選的照片") { model.export() }.keyboardShortcut("e")
+                    .disabled(model.busy || model.checkedCount == 0)
+                Button("停止匯出") { model.stopExport() }.keyboardShortcut(".").disabled(!model.exporting)
+            }
+            CommandGroup(after: .pasteboard) {
+                Divider()
+                Button(model.allChecked ? "取消勾選全部照片" : "勾選全部照片") { model.toggleAll() }
+                    .keyboardShortcut("a", modifiers: [.command, .option]).disabled(model.photos.isEmpty || model.busy)
+            }
+            CommandGroup(after: .toolbar) {
+                Button("放大") { model.zoom = min(AppModel.zoomRange.upperBound, model.zoom * 1.25) }
+                    .keyboardShortcut("=")
+                Button("縮小") { model.zoom = max(AppModel.zoomRange.lowerBound, model.zoom / 1.25) }
+                    .keyboardShortcut("-")
+                Button("適合視窗") { model.zoom = 1 }.keyboardShortcut("0")
+                Divider()
+            }
             CommandMenu("外觀") {
                 Picker("外觀", selection: $model.appearance) {
                     Text("淺色").tag("light")

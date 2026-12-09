@@ -38,6 +38,9 @@ public struct RenderOptions: Sendable {
     public var corner: Double = 0.012
     /// JPEG quality 0...1.
     public var quality: Double = 0.95
+    /// Colour look applied to the photo before anything else (the blurred background follows it).
+    public var lut: CubeLUT?
+    public var lutIntensity: Double = 1
 
     public init() {}
 }

@@ -30,6 +30,7 @@ DIST="$ROOT/dist"
 APP="$DIST/PhotoLab.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/Resources/zh-Hant.lproj"   # declares Traditional Chinese: system menus (檔案、編輯…) follow it
 cp "$BIN" "$APP/Contents/MacOS/PhotoLab"
 # Sparkle (updates): the framework goes to Contents/Frameworks, found through an rpath added to the executable.
 mkdir -p "$APP/Contents/Frameworks"
@@ -64,6 +65,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>Photo_Lab</string>
   <key>CFBundleDevelopmentRegion</key><string>zh_TW</string>
   <key>CFBundleAllowMixedLocalizations</key><true/>
+  <key>CFBundleLocalizations</key><array><string>zh-Hant</string></array>
   <key>CFBundleDisplayName</key><string>Photo_Lab</string>
   <key>CFBundleIdentifier</key><string>app.photolab.PhotoLab</string>
   <key>CFBundleExecutable</key><string>PhotoLab</string>

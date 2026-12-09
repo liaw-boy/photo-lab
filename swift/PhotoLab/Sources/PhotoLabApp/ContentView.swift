@@ -6,6 +6,7 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var advancedOpen = false
     @State private var showSources = false
+    @State private var showLUTHelp = false
     @State private var showSavePreset = false
     @State private var showDeletePreset = false
     @State private var showReplacePreset = false
@@ -13,6 +14,8 @@ struct ContentView: View {
     @State private var presetError: String?
     @GestureState private var pinch = 1.0   // resets by itself when a pinch is cancelled (menus, panels)
     @State private var dragStart: Double?
+    @State private var dropTargeted = false
+    @FocusState private var stripFocused: Bool
 
     var body: some View {
         HStack(spacing: 0) {
@@ -31,38 +34,74 @@ struct ContentView: View {
         .frame(minWidth: 1100, minHeight: 700)
         .toggleStyle(PaperCheckboxStyle())
         .sheet(isPresented: $showSources) { SourceManagerView(model: model) }
-        .alert("儲存預設", isPresented: $showSavePreset) {
-            TextField("預設名稱（最多 30 字）", text: $presetNameInput)
-            Button("儲存") {
+        .dropDestination(for: URL.self) { urls, _ in
+            let files = urls.filter(\.isFileURL)
+            guard !files.isEmpty, !model.busy, !dialogOpen else { return false }
+            model.add(urls: files)
+            return true
+        } isTargeted: { dropTargeted = $0 }
+        .overlay {
+            if dropTargeted {
+                RoundedRectangle(cornerRadius: Paper.radius)
+                    .strokeBorder(Paper.ink, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
+                    .background(Paper.ink.opacity(0.06))
+                    .overlay(Text("放開以加入資料夾或照片").font(.system(size: 18, weight: .bold))
+                        .padding(.horizontal, 18).padding(.vertical, 10)
+                        .background(Paper.surface, in: Capsule())
+                        .overlay(Capsule().stroke(Paper.ink, lineWidth: Paper.line)))
+                    .padding(6)
+                    .allowsHitTesting(false)
+            }
+        }
+        .paperDialog("儲存預設", isPresented: $showSavePreset, message: "把目前的邊框與相機資訊設定存成一組預設。",
+                     field: ("預設名稱（最多 30 字）", $presetNameInput), buttons: [
+            DialogButton(label: "取消", role: .cancel),
+            DialogButton(label: "儲存", role: .primary) {
                 let r = model.savePreset(named: presetNameInput, overwrite: false)
                 if r == "exists" { showReplacePreset = true } else if let r { presetError = r }
-            }
-            Button("取消", role: .cancel) {}
-        }
-        .alert("覆蓋確認", isPresented: $showReplacePreset) {
-            Button("覆蓋") { _ = model.savePreset(named: presetNameInput, overwrite: true) }
-            Button("取消", role: .cancel) {}
-        } message: { Text("已有名為「\(presetNameInput)」的預設，要覆蓋嗎？") }
-        .alert("刪除預設", isPresented: $showDeletePreset) {
-            Button("刪除", role: .destructive) { model.deletePreset(model.presetName) }
-            Button("取消", role: .cancel) {}
-        } message: { Text("要刪除預設「\(model.presetName)」嗎？") }
-        .alert("來源金鑰", isPresented: Binding(get: { model.startupWarning != nil },
-                                                set: { if !$0 { model.startupWarning = nil } })) {
-            Button("好") {}
-        } message: { Text(model.startupWarning ?? "") }
-        .alert("無法儲存", isPresented: Binding(get: { presetError != nil }, set: { if !$0 { presetError = nil } })) {
-            Button("好") {}
-        } message: { Text(presetError ?? "") }
-        .alert("輸出檔已存在",
-               isPresented: Binding(get: { model.overwritePrompt != nil },
-                                    set: { if !$0 { model.overwritePrompt = nil } }),
-               presenting: model.overwritePrompt) { _ in
-            Button("自動改名") { model.resolveOverwrite(.rename) }
-            Button("覆蓋", role: .destructive) { model.resolveOverwrite(.overwrite) }
-            Button("略過（只匯出新的）") { model.resolveOverwrite(.skip) }
-            Button("取消", role: .cancel) { model.resolveOverwrite(nil) }
-        } message: { p in Text(overwriteMessage(p)) }
+            },
+        ])
+        .paperDialog("覆蓋預設？", isPresented: $showReplacePreset,
+                     message: "已有名為「\(presetNameInput)」的預設，要用目前的設定取代它嗎？", buttons: [
+            DialogButton(label: "取消", role: .cancel),
+            DialogButton(label: "覆蓋", role: .primary) { _ = model.savePreset(named: presetNameInput, overwrite: true) },
+        ])
+        .paperDialog("哪裡可以找到 LUT？", isPresented: $showLUTHelp, message: """
+            Photo_Lab 不內含任何 LUT，請使用你有權使用的 .cube 檔（3D、33 或 64 格常見）。
+
+            免費來源範例：GitHub 上的 YahiaAngelo/Film-Luts（Pat David 底片模擬，CC BY-SA 4.0，轉成 .cube）。\
+            使用或分享成品時請依各 LUT 的授權標示作者。
+
+            注意：給相機或 Log 影片用的 LUT（例如 Magic Lantern、Cineon Log）套在一般照片上顏色會不對，請選「sRGB／Rec.709 輸入」的版本。
+            """, buttons: [
+            DialogButton(label: "打開 LUT 資料夾") { model.openLUTFolder() },
+            DialogButton(label: "好", role: .primary),
+        ])
+        .paperDialog("刪除預設？", isPresented: $showDeletePreset,
+                     message: "「\(model.presetName)」會被刪除，這個動作無法復原。", buttons: [
+            DialogButton(label: "取消", role: .cancel),
+            DialogButton(label: "刪除", role: .destructive) { model.deletePreset(model.presetName) },
+        ])
+        .paperDialog("來源金鑰", isPresented: Binding(get: { model.startupWarning != nil },
+                                                    set: { if !$0 { model.startupWarning = nil } }),
+                     message: model.startupWarning ?? "", buttons: [DialogButton(label: "好", role: .primary)])
+        .paperDialog("無法儲存", isPresented: Binding(get: { presetError != nil }, set: { if !$0 { presetError = nil } }),
+                     message: presetError ?? "", buttons: [DialogButton(label: "好", role: .primary)])
+        .paperDialog("輸出檔已存在", isPresented: Binding(get: { model.overwritePrompt != nil },
+                                                      set: { if !$0 && model.overwritePrompt != nil { model.resolveOverwrite(nil) } }),
+                     message: model.overwritePrompt.map(overwriteMessage) ?? "",
+                     buttons: overwriteButtons)
+    }
+
+    /// Same settings as last time: 略過 is the answer Return gives; different settings: 自動改名 (keeps both).
+    private var overwriteButtons: [DialogButton] {
+        let same = (model.overwritePrompt?.different ?? 0) == 0
+        return [
+            DialogButton(label: "取消", role: .cancel) { model.resolveOverwrite(nil) },
+            DialogButton(label: "覆蓋", role: .destructive) { model.resolveOverwrite(.overwrite) },
+            DialogButton(label: "自動改名", role: same ? .normal : .primary) { model.resolveOverwrite(.rename) },
+            DialogButton(label: "略過（只匯出新的）", role: same ? .primary : .normal) { model.resolveOverwrite(.skip) },
+        ]
     }
 
     private func overwriteMessage(_ p: OverwritePrompt) -> String {
@@ -118,6 +157,7 @@ struct ContentView: View {
             presetCard
             sourceCard
             frameCard
+            lookCard
             footerCard
         }
     }
@@ -125,19 +165,9 @@ struct ContentView: View {
     private var presetCard: some View {
         PaperCard(title: "預設組合", symbol: "square.grid.2x2") {
             HStack(spacing: 6) {
-                Menu {
-                    Section("內建") {
-                        ForEach(Presets.builtinNames, id: \.self) { n in Button(n) { model.applyPreset(n) } }
-                    }
-                    if !model.presets.isEmpty {
-                        Section("我的預設") {
-                            ForEach(model.presets.keys.sorted(), id: \.self) { n in Button(n) { model.applyPreset(n) } }
-                        }
-                    }
-                } label: {
-                    Text(model.presetName).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                PaperDropdown(entries: presetEntries, accessibility: "預設組合") {
+                    Text(model.presetName).lineLimit(1)
                 }
-                .menuStyle(.button).buttonStyle(PaperButtonStyle(compact: true))
                 Button("儲存") { presetNameInput = ""; showSavePreset = true }
                     .buttonStyle(PaperButtonStyle(compact: true))
                 Button("刪除") { showDeletePreset = true }
@@ -147,24 +177,38 @@ struct ContentView: View {
         }
     }
 
+    private var presetEntries: [MenuEntry] {
+        var e: [MenuEntry] = [.header("內建")]
+        e += Presets.builtinNames.map { n in .item(n, checked: model.presetName == n) { model.applyPreset(n) } }
+        if !model.presets.isEmpty {
+            e.append(.header("我的預設"))
+            e += model.presets.keys.sorted().map { n in .item(n, checked: model.presetName == n) { model.applyPreset(n) } }
+        }
+        e.append(.divider)
+        e.append(.item("重設為只加白邊（可復原）") { model.reset() })
+        return e
+    }
+
+    private var sourceEntries: [MenuEntry] {
+        var e: [MenuEntry] = [.item("全部照片", checked: model.view == .all) { model.view = .all }]
+        e += model.folders.map { f in .item(f.lastPathComponent, checked: model.view == .folder(f)) { model.view = .folder(f) } }
+        if !model.imported.isEmpty { e.append(.item("已匯入", checked: model.view == .imported) { model.view = .imported }) }
+        e += [.divider, .item("加入資料夾…  ⌘O") { model.chooseFolder() },
+              .item("匯入照片…  ⇧⌘O") { model.choosePhotos() }, .item("管理來源…") { showSources = true }]
+        return e
+    }
+
     private var sourceCard: some View {
         PaperCard(title: "來源與輸出", symbol: "tray.and.arrow.down") {
-            Menu {
-                Button("全部照片") { model.view = .all }
-                ForEach(model.folders, id: \.self) { f in Button(f.lastPathComponent) { model.view = .folder(f) } }
-                if !model.imported.isEmpty { Button("已匯入") { model.view = .imported } }
-                Divider()
-                Button("加入資料夾…") { model.chooseFolder() }
-                Button("匯入照片…") { model.choosePhotos() }
-                Button("管理來源…") { showSources = true }
-            } label: {
+            PaperDropdown(entries: sourceEntries, compact: false, accessibility: "來源") {
                 Text(model.folders.isEmpty && model.imported.isEmpty ? "還沒有來源，按這裡加入" : model.viewLabel)
-                    .lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+                    .lineLimit(1).truncationMode(.middle)
             }
-            .menuStyle(.button).buttonStyle(PaperButtonStyle())
             HStack {
                 Text("輸出到").font(.system(size: 12))
-                Text(model.outputDir?.lastPathComponent ?? "").lineLimit(1).truncationMode(.middle)
+                Text(model.outputDir?.lastPathComponent ?? "尚未選擇").lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(model.outputDir == nil ? Paper.muted : Paper.ink)
+                    .help(model.outputDir?.path ?? "")
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10).frame(height: Paper.controlHeight)
                     .background(Paper.fill, in: RoundedRectangle(cornerRadius: Paper.controlRadius))
@@ -173,14 +217,11 @@ struct ContentView: View {
             }
             HStack {
                 Text("既有檔案").font(.system(size: 12))
-                Menu {
-                    ForEach(ExistingFiles.allCases, id: \.self) { e in
-                        Button(e.label) { model.existingFiles = e }
-                    }
-                } label: {
-                    Text(model.existingFiles.label).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                PaperDropdown(entries: ExistingFiles.allCases.map { e in
+                    .item(e.label, checked: model.existingFiles == e) { model.existingFiles = e }
+                }, compact: false, accessibility: "既有檔案") {
+                    Text(model.existingFiles.label).lineLimit(1)
                 }
-                .menuStyle(.button).buttonStyle(PaperButtonStyle())
                 .disabled(model.exporting || model.planning)
                 .help("照片在輸出資料夾已有上次的輸出時怎麼做。1.2 起的輸出記得自己的來源照片：別張照片的同名檔案不會被覆蓋，新的輸出改用 -2、-3…（1.2 以前的輸出只能依檔名判斷）")
             }
@@ -202,17 +243,65 @@ struct ContentView: View {
                 Text("\(Int(model.settings.thickness))").monospacedDigit()
                     .frame(width: 40, height: 24).background(Paper.fill, in: RoundedRectangle(cornerRadius: 8))
             }
-            Slider(value: whole(\.thickness), in: 0...50).tint(Paper.ink)
+            PaperSlider(value: whole(\.thickness), range: 0...50, label: "邊框粗細")
             PaperSegmented(options: [("白底", false), ("模糊", true)], selection: $model.settings.blurBackground)
             Toggle("圓角", isOn: $model.settings.rounded).toggleStyle(PaperSwitchStyle())
             if model.settings.rounded {
                 HStack {
                     Text("弧度").font(.system(size: 12))
-                    Slider(value: whole(\.cornerPerMille), in: 1...60).tint(Paper.ink)
+                    PaperSlider(value: whole(\.cornerPerMille), range: 1...60, label: "圓角弧度")
                     Text("\(Int(model.settings.cornerPerMille))").monospacedDigit().frame(width: 28)
                 }
             }
         }
+    }
+
+    /// A paper dialog is up: keys must not reach the controls behind it.
+    private var dialogOpen: Bool {
+        showSavePreset || showReplacePreset || showDeletePreset || showLUTHelp || presetError != nil
+            || model.startupWarning != nil || model.overwritePrompt != nil
+    }
+
+    private var lookCard: some View {
+        PaperCard(title: "底片風格（LUT）", symbol: "camera.filters") {
+            HStack(spacing: 6) {
+                PaperDropdown(entries: lutEntries, accessibility: "底片風格") {
+                    Text(model.settings.lutName.isEmpty ? "無" : (model.settings.lutName as NSString).deletingPathExtension)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+                Button("加入…") { model.importLUTs() }
+                    .buttonStyle(PaperButtonStyle(compact: true))
+                    .help("選擇 .cube 檔，複製到 LUT 資料夾")
+            }
+            if !model.settings.lutName.isEmpty {
+                if LUTStore.load(model.settings.lutName) == nil {
+                    Text("找不到或無法讀取這個 LUT，匯出時不會套用").font(.system(size: 12)).foregroundStyle(.red)
+                }
+                HStack {
+                    Text("強度").font(.system(size: 12))
+                    PaperSlider(value: Binding(get: { model.settings.lutIntensity },
+                                               set: { model.settings.lutIntensity = ($0 * 20).rounded() / 20 }),
+                                range: 0...1, step: 0.05, label: "LUT 強度",
+                                valueText: "\(Int((model.settings.lutIntensity * 100).rounded()))%")
+                    Text("\(Int((model.settings.lutIntensity * 100).rounded()))%").monospacedDigit()
+                        .font(.system(size: 12)).frame(width: 44, alignment: .trailing)
+                }
+            }
+        }
+        .onAppear { model.refreshLUTs() }
+    }
+
+    private var lutEntries: [MenuEntry] {
+        var e: [MenuEntry] = [.item("無", checked: model.settings.lutName.isEmpty) { model.settings.lutName = "" }]
+        if !model.lutNames.isEmpty {
+            e.append(.header("我的 LUT"))
+            e += model.lutNames.map { n in
+                .item((n as NSString).deletingPathExtension, checked: model.settings.lutName == n) { model.settings.lutName = n }
+            }
+        }
+        e += [.divider, .item("加入 LUT…") { model.importLUTs() }, .item("打開 LUT 資料夾") { model.openLUTFolder() },
+              .item("重新整理清單") { model.refreshLUTs() }, .item("哪裡可以找到 LUT？") { showLUTHelp = true }]
+        return e
     }
 
     private var footerCard: some View {
@@ -230,7 +319,7 @@ struct ContentView: View {
                 }
                 .buttonStyle(PaperButtonStyle(filled: activeLook == nil, compact: true))
                 fieldToggles.disabled(!layoutUsesFields)
-                TextField("自訂文字（例如地點）", text: $model.settings.customText).textFieldStyle(.roundedBorder)
+                PaperTextField(placeholder: "自訂文字（例如地點）", text: $model.settings.customText)
                 PaperMenu(title: "日期格式", options: Settings.dateFormats, selection: $model.settings.dateFormat)
                     .disabled(model.settings.layout == "logo")
                 VStack(alignment: .leading, spacing: 8) {
@@ -284,9 +373,10 @@ struct ContentView: View {
                              _ range: ClosedRange<Double>) -> some View {
         HStack {
             Text(title).font(.system(size: 12)).frame(width: 78, alignment: .leading)
-            Slider(value: Binding(get: { model.settings[keyPath: key] },
-                                  set: { model.settings[keyPath: key] = ($0 * 20).rounded() / 20 }), in: range)
-                .tint(Paper.ink)
+            PaperSlider(value: Binding(get: { model.settings[keyPath: key] },
+                                       set: { model.settings[keyPath: key] = ($0 * 20).rounded() / 20 }),
+                        range: range, step: 0.05, label: title,
+                        valueText: "\(Int((model.settings[keyPath: key] * 100).rounded()))%")
             Text("\(Int((model.settings[keyPath: key] * 100).rounded()))%").monospacedDigit()
                 .font(.system(size: 12)).frame(width: 44, alignment: .trailing)
         }
@@ -340,7 +430,7 @@ struct ContentView: View {
     private var previewArea: some View {
         GeometryReader { geo in
             ZStack(alignment: .bottomTrailing) {
-                RoundedRectangle(cornerRadius: Paper.radius).fill(Color(white: 0.85))
+                RoundedRectangle(cornerRadius: Paper.radius).fill(Paper.canvas)
                 if let img = model.preview {
                     ScrollView([.horizontal, .vertical], showsIndicators: model.zoom > 1.01) {
                         Image(nsImage: img).interpolation(.high).antialiased(true)
@@ -359,7 +449,7 @@ struct ContentView: View {
                 } else {
                     Text(model.previewNote).foregroundStyle(Paper.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                zoomBar.padding(10)
+                if model.preview != nil { zoomBar.padding(10) }
             }
             .onAppear { updateTarget(geo.size) }
             .onChange(of: geo.size) { _, new in updateTarget(new) }
@@ -372,17 +462,19 @@ struct ContentView: View {
     private var zoomBar: some View {
         HStack(spacing: 8) {
             Button { model.zoom = max(1, model.zoom / 1.25) } label: { Image(systemName: "minus") }
-                .buttonStyle(PaperButtonStyle(compact: true))
-            Slider(value: Binding(get: { log2(model.zoom) },
-                                  set: { model.zoom = min(6, max(1, pow(2, $0))) }), in: 0...log2(6))
-                .frame(width: 90).tint(Paper.ink)
+                .buttonStyle(PaperButtonStyle(compact: true)).accessibilityLabel("縮小").help("縮小（⌘−）")
+            PaperSlider(value: Binding(get: { log2(model.zoom) },
+                                       set: { model.zoom = min(6, max(1, pow(2, $0))) }),
+                        range: 0...log2(6), step: 0.25, label: "縮放",
+                        valueText: "\(Int((model.zoom * 100).rounded()))%")
+                .frame(width: 90)
             Button { model.zoom = min(6, model.zoom * 1.25) } label: { Image(systemName: "plus") }
-                .buttonStyle(PaperButtonStyle(compact: true))
+                .buttonStyle(PaperButtonStyle(compact: true)).accessibilityLabel("放大").help("放大（⌘＋）")
             Text("\(Int((model.zoom * 100).rounded()))%").font(.system(size: 12)).monospacedDigit().frame(width: 44)
-            Button("適合視窗") { model.zoom = 1 }.buttonStyle(PaperButtonStyle(compact: true))
+            Button("適合視窗") { model.zoom = 1 }.buttonStyle(PaperButtonStyle(compact: true)).help("適合視窗（⌘0）")
         }
         .padding(8)
-        .background(Color.white.opacity(0.92), in: RoundedRectangle(cornerRadius: Paper.radius))
+        .background(Paper.surface.opacity(0.92), in: RoundedRectangle(cornerRadius: Paper.radius))
         .overlay(RoundedRectangle(cornerRadius: Paper.radius).stroke(Paper.ink, lineWidth: Paper.thin))
     }
 
@@ -400,17 +492,27 @@ struct ContentView: View {
             Text(model.photos.isEmpty ? "尚未加入來源" : "\(model.photos.count) 張，已勾選 \(model.checkedCount) 張")
                 .font(.system(size: 13, weight: .bold))
             Spacer()
-            Text(model.status).font(.system(size: 12)).foregroundStyle(Paper.muted)
+            Text(model.status).font(.system(size: 12)).foregroundStyle(Paper.muted).lineLimit(1).truncationMode(.middle)
+            if model.resetUndo != nil {
+                Button("復原") { model.undoReset() }.buttonStyle(PaperButtonStyle(compact: true))
+            }
+            if let dir = model.lastExportDir, !model.exporting {
+                Button { model.reveal(dir) } label: { Label("在 Finder 顯示", systemImage: "folder") }
+                    .buttonStyle(PaperButtonStyle(compact: true))
+            }
             if model.exporting {
-                ProgressView(value: model.progress).frame(width: 120).tint(Paper.ink)
+                Capsule().fill(Paper.fill).frame(width: 120, height: 6)
+                    .overlay(alignment: .leading) { Capsule().fill(Paper.ink).frame(width: 120 * model.progress, height: 6) }
+                    .overlay(Capsule().stroke(Paper.ink.opacity(0.6), lineWidth: Paper.thin))
+                    .accessibilityElement().accessibilityLabel("匯出進度")
+                    .accessibilityValue("\(Int(model.progress * 100))%")
                 Button("停止") { model.stopExport() }.buttonStyle(PaperButtonStyle(compact: true))
             }
             Button(model.allChecked ? "取消全選" : "全選") { model.toggleAll() }
                 .buttonStyle(PaperButtonStyle(compact: true)).disabled(model.photos.isEmpty)
-            Button("重設") { model.reset() }.buttonStyle(PaperButtonStyle(compact: true))
             Button { model.export() } label: { Label("匯出勾選的照片", systemImage: "square.and.arrow.up") }
-                .buttonStyle(PaperButtonStyle(filled: true))
-                .disabled(model.exporting || model.planning || model.photos.isEmpty)
+                .buttonStyle(PaperButtonStyle(filled: true)).help("匯出勾選的照片（⌘E）")
+                .disabled(model.exporting || model.planning || model.checkedCount == 0)
         }
         .padding(.horizontal, Paper.gap + 2)
         .padding(.bottom, 2)
@@ -436,15 +538,28 @@ struct ContentView: View {
         let h = model.thumbHeight
         return ScrollView(.horizontal) {
             LazyHStack(spacing: Paper.inner) {
+                let dups = model.duplicateNames
                 ForEach($model.photos) { $item in
-                    ThumbTile(item: $item, isSelected: model.selected == item.url, height: h) {
+                    ThumbTile(item: $item, isSelected: model.selected == item.url, height: h,
+                              folderHint: dups.contains(item.name) ? item.url.deletingLastPathComponent().lastPathComponent : nil) {
                         model.selected = item.url
+                        stripFocused = true
+                    }
+                    .contextMenu {
+                        Button("在 Finder 顯示") { model.reveal(item.url) }
+                        Button(item.checked ? "取消勾選" : "勾選") { item.checked.toggle() }
                     }
                 }
             }
             .padding(.horizontal, 6).padding(.vertical, 2)
         }
         .frame(height: h + 12 + 20 + 6)                          // picture + ring room + file name + a little air
+        .focusable()
+        .focusEffectDisabled()
+        .focused($stripFocused)
+        .onKeyPress(.leftArrow) { guard !dialogOpen else { return .ignored }; model.selectStep(-1); return .handled }
+        .onKeyPress(.rightArrow) { guard !dialogOpen else { return .ignored }; model.selectStep(1); return .handled }
+        .onKeyPress(.space) { guard !dialogOpen, !model.busy else { return .ignored }; model.toggleSelectedChecked(); return .handled }
         .padding(.horizontal, Paper.gap + 2)
         .padding(.bottom, Paper.inner)
     }
@@ -454,6 +569,7 @@ struct ThumbTile: View {
     @Binding var item: PhotoItem
     let isSelected: Bool
     let height: CGFloat
+    var folderHint: String?
     let select: () -> Void
     private var width: CGFloat { (height * 1.5).rounded() }
 
@@ -466,10 +582,16 @@ struct ThumbTile: View {
                         .strokeBorder(Paper.ink, lineWidth: 2)
                         .opacity(isSelected ? 1 : 0)
                 )
-            Text(item.name).font(.system(size: 11)).lineLimit(1).truncationMode(.middle).frame(width: width)
+            Text(folderHint.map { "\($0)/\(item.name)" } ?? item.name)
+                .font(.system(size: 11)).lineLimit(1).truncationMode(.head).frame(width: width)
+                .help(item.url.path)
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: select)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(item.name + (item.checked ? "，已勾選" : "") + (markText.isEmpty ? "" : "，\(markText)"))
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { select() }
     }
 
     private var thumbnail: some View {
@@ -479,14 +601,14 @@ struct ThumbTile: View {
                 else { Rectangle().fill(Paper.fill) }
             }
             .frame(width: width, height: height)
-            .background(Color.white)
+            .background(Paper.surface)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Paper.ink.opacity(0.35), lineWidth: 1))
-            Toggle("", isOn: $item.checked).toggleStyle(PaperCheckboxStyle()).labelsHidden().padding(6)
+            Toggle(isOn: $item.checked) { EmptyView() }.toggleStyle(PaperCheckboxStyle()).accessibilityLabel("勾選").padding(6)
         }
         .overlay(alignment: .bottomTrailing) {
             if item.mark != .none {
-                Text(markText).font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                Text(markText).font(.system(size: 10, weight: .bold)).foregroundStyle(Paper.onInk)
                     .padding(.horizontal, 6).padding(.vertical, 2).background(Paper.ink, in: Capsule())
                     .padding(6)
             }

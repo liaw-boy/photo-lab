@@ -26,6 +26,8 @@ struct Settings: Equatable {
     var textScale = 1.0
     var logoScale = 1.0
     var heightScale = 1.0
+    var lutName = ""                                // file in the LUT folder; "" = none
+    var lutIntensity = 1.0                          // 0...1
     var colorChoice = "auto"                        // auto | black | dark | white | custom
     var customColor = "#C0392B"
     var style = FooterStyle.default                 // the user-designed footer (layout "custom")
@@ -83,6 +85,7 @@ struct Settings: Equatable {
         o.style = FrameStyle(rawValue: styleCode) ?? .white
         o.corner = cornerPerMille / 1000
         o.quality = 0.95
+        if let lut = activeLUT { o.lut = lut; o.lutIntensity = lutIntensity }
         return o
     }
 
@@ -112,10 +115,15 @@ struct Settings: Equatable {
         return o
     }
 
+    /// The chosen look when it is loadable and has an effect.
+    var activeLUT: CubeLUT? { lutName.isEmpty || lutIntensity <= 0 ? nil : LUTStore.load(lutName) }
+
     /// Everything that decides how a photo comes out (for the output fingerprint).
     var fingerprintSource: [String: Any] {
         var d = footerOn ? footerOptions : [:]
         d["ratio"] = ratio; d["thickness"] = thickness; d["style"] = styleCode; d["corner"] = cornerPerMille
+        // only when a look is used, so outputs made without one keep matching earlier versions
+        if let lut = activeLUT { d["lut"] = lut.digest; d["lut_amount"] = lutIntensity }
         return d
     }
 
@@ -129,6 +137,7 @@ struct Settings: Equatable {
             "divider": divider, "center_divider": centerDivider, "main_lens": mainLens, "bold": bold,
             "date_format": dateFormat, "exposure_items": exposureItems, "exposure_order": exposureOrder,
             "font": font, "text_scale": textScale, "logo_scale": logoScale, "height_scale": heightScale,
+            "lut": lutName, "lut_amount": lutIntensity,
             "color_choice": colorChoice, "custom_color": customColor, "style": style.json, "focal_split": true,
         ]
     }
@@ -172,6 +181,8 @@ struct Settings: Equatable {
         textScale = num("text_scale", 0.5, 2.0, textScale)
         logoScale = num("logo_scale", 0.4, 2.5, logoScale)
         heightScale = num("height_scale", 0.6, 2.5, heightScale)
+        if let n = o["lut"] as? String, LUTLibrary.url(for: n, in: URL(fileURLWithPath: "/")) != nil { lutName = n }
+        lutIntensity = num("lut_amount", 0, 1, lutIntensity)
         colorChoice = pick("color_choice", Settings.colors.map(\.value), colorChoice)
         if let c = o["custom_color"] as? String, c.count == 7, c.hasPrefix("#"),
            c.dropFirst().allSatisfy({ $0.isASCII && $0.isHexDigit }) { customColor = c.uppercased() }

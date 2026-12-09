@@ -41,7 +41,6 @@ struct SourceManagerView: View {
         .padding(20)
         .frame(width: 640)
         .background(Paper.bg)
-        .preferredColorScheme(.light)
         .onAppear { model.countsShowExported = true; model.refreshCounts() }
         .onDisappear { model.countsShowExported = false }
     }
@@ -63,11 +62,11 @@ struct SourceManagerView: View {
                     .help("已輸出：目前的輸出資料夾裡已有它的輸出檔")
             }
             if let remove {
-                Button("移除", action: remove).buttonStyle(PaperButtonStyle(compact: true))
+                Button("移除", action: remove).buttonStyle(PaperButtonStyle(compact: true)).help("只從清單移除，不會刪除任何檔案")
             }
         }
         .padding(10)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
+        .background(Paper.surface, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Paper.ink, lineWidth: active ? Paper.line : Paper.thin))
         .contentShape(Rectangle())
         .onTapGesture(perform: select)
