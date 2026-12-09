@@ -106,7 +106,8 @@ enum JPEGEncoder {
     // MARK: encode
 
     /// `quality` 1...100. `comment` becomes a COM segment. The colour profile of `image` is embedded.
-    static func encode(_ image: CGImage, quality: Int, comment: String?) -> Data? {
+    /// `exif` is a whole APP1 segment (see `ExifCarry`); it goes after the comment, which readers look for first.
+    static func encode(_ image: CGImage, quality: Int, comment: String?, exif: Data? = nil) -> Data? {
         let w = image.width, h = image.height
         guard w > 0, h > 0, w <= 65_535, h <= 65_535, let space = image.colorSpace else { return nil }
         let bytesPerRow = w * 4
@@ -132,6 +133,8 @@ enum JPEGEncoder {
         out.append(contentsOf: [0xFF, 0xD8])
         marker(0xE0, [0x4A, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0])           // JFIF 1.01, 1:1 aspect
         if let comment, !comment.isEmpty, comment.utf8.count < 60_000 { marker(0xFE, Array(comment.utf8)) }
+        if let e = exif.map({ [UInt8]($0) }), e.count >= 4, e.count <= 65_537, e[0] == 0xFF, e[1] == 0xE1,
+           Int(e[2]) << 8 | Int(e[3]) == e.count - 2 { out.append(contentsOf: e) }
         if let icc = space.copyICCData() as Data?, !icc.isEmpty {
             let chunk = 65_519 - 14
             let count = (icc.count + chunk - 1) / chunk

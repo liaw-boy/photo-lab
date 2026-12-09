@@ -858,8 +858,10 @@ final class AppModel {
                                                                          resources: res), into: s.outputBox)
                         let sig = OutputSignature.make(source: item.url, settings: fingerprint)
                         let source = entry.source.isEmpty ? cache.id(for: item.url, key: key) : entry.source
+                        let exif = s.keepExif
+                            ? ExifCarry.segment(from: item.url, width: canvas.width, height: canvas.height) : nil
                         let data = try Renderer.encodeJPEG(canvas, quality: options.quality, signature: sig,
-                                                           source: source)
+                                                           source: source, exif: exif)
                         let base = out.appendingPathComponent(Files.outputName(for: item.url))
                         switch action {
                         case .overwrite:

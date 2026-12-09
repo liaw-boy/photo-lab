@@ -30,6 +30,7 @@ struct Settings: Equatable {
     var lutIntensity = 1.0                          // 0...1
     var outputWidth = 0                             // pixels; 0 = full size (see outputWidths)
     var outputQuality = 95                          // JPEG quality (see outputQualities)
+    var keepExif = false                            // copy capture details (never GPS / serials), see ExifCarry
     var colorChoice = "auto"                        // auto | black | dark | white | custom
     var customColor = "#C0392B"
     var style = FooterStyle.default                 // the user-designed footer (layout "custom")
@@ -145,6 +146,7 @@ struct Settings: Equatable {
         // non-default output size / quality only, for the same reason
         if outputWidth != 0 { d["out_width"] = outputWidth }
         if outputQuality != 95 { d["out_quality"] = outputQuality }
+        if keepExif { d["keep_exif"] = true }
         if let lut { d["lut"] = lut.digest; d["lut_amount"] = lutIntensity }
         return d
     }
@@ -160,6 +162,7 @@ struct Settings: Equatable {
             "date_format": dateFormat, "exposure_items": exposureItems, "exposure_order": exposureOrder,
             "font": font, "text_scale": textScale, "logo_scale": logoScale, "height_scale": heightScale,
             "lut": lutName, "lut_amount": lutIntensity, "out_width": outputWidth, "out_quality": outputQuality,
+            "keep_exif": keepExif,
             "color_choice": colorChoice, "custom_color": customColor, "style": style.json, "focal_split": true,
         ]
     }
@@ -205,6 +208,7 @@ struct Settings: Equatable {
         heightScale = num("height_scale", 0.6, 2.5, heightScale)
         if let n = o["lut"] as? String, LUTLibrary.url(for: n, in: URL(fileURLWithPath: "/")) != nil { lutName = n }
         lutIntensity = num("lut_amount", 0, 1, lutIntensity)
+        if let b = o["keep_exif"] as? Bool { keepExif = b }
         if let n = o["out_width"] as? Int, Self.outputWidths.contains(where: { $0.value == String(n) }) { outputWidth = n }
         if let n = o["out_quality"] as? Int, Self.outputQualities.contains(where: { $0.value == String(n) }) {
             outputQuality = n

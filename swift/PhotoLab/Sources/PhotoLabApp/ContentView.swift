@@ -231,6 +231,9 @@ struct ContentView: View {
             PaperMenu(title: "品質", options: Settings.outputQualities, selection: Binding(
                 get: { String(model.settings.outputQuality) }, set: { model.settings.outputQuality = Int($0) ?? 95 }))
                 .help("JPEG 品質；數字越小檔案越小")
+            Toggle("保留拍攝資訊（不含位置與序號）", isOn: $model.settings.keepExif)
+                .toggleStyle(PaperSwitchStyle())
+                .help("把相機、鏡頭、光圈、快門、ISO、拍攝時間寫進輸出檔；GPS 位置、機身序號、擁有者名稱一律不寫。拍攝時間含時區，公開分享時請留意")
         }
     }
 

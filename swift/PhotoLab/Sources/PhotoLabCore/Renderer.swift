@@ -215,11 +215,11 @@ public enum Renderer {
 
     /// The JPEG bytes `saveJPEG` writes; `source` (an `OutputSignature.sourceID`) is stored next to the signature.
     public static func encodeJPEG(_ image: CGImage, quality: Double, signature: String? = nil,
-                                  source: String? = nil) throws -> Data {
+                                  source: String? = nil, exif: Data? = nil) throws -> Data {
         let q = Int((min(1, max(0, quality)) * 100).rounded())
         var data: Data
         let comment = signature.map { OutputSignature.comment(signature: $0, source: source) }
-        if let own = JPEGEncoder.encode(image, quality: q, comment: comment) {
+        if let own = JPEGEncoder.encode(image, quality: q, comment: comment, exif: exif) {
             data = own                                           // 4:4:4, profile embedded, signature in a COM segment
         } else {                                                 // (cannot happen for our canvases; ImageIO as a fallback)
             let buffer = NSMutableData()
