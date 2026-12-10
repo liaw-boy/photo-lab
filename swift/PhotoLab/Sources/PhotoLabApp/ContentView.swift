@@ -7,8 +7,8 @@ struct ContentView: View {
     @State private var advancedOpen = false
     @State private var showSources = false
     @State private var showLUTHelp = false
-    @State private var lutMode = false
-    @State private var outputOpen = false
+    @AppStorage("panel.lutMode") private var lutMode = false
+    @AppStorage("panel.outputOpen") private var outputOpen = false
     @State private var lutCategory: String?          // nil = category list; "mine" = imported files
     @State private var lutByBrand = false
     @State private var lutSub: String?               // second-level group inside lutCategory
@@ -670,7 +670,7 @@ struct ContentView: View {
                         .accessibilityValue(model.showOriginal ? "顯示原圖" : "顯示底片效果")
                         .accessibilityAction { model.showOriginal.toggle() }
                         .onDisappear { model.showOriginal = false }   // a press cut short must not leave the look off
-                        .help("按住滑鼠比較套用底片前的樣子")
+                        .help("按住滑鼠（或在照片列按住 \\ 鍵）比較套用底片前的樣子")
                 }
                 zoomBar.opacity(model.preview == nil ? 0 : 1).disabled(model.preview == nil)
             }
@@ -794,6 +794,11 @@ struct ContentView: View {
         .onKeyPress(.leftArrow) { guard !dialogOpen else { return .ignored }; model.selectStep(-1); return .handled }
         .onKeyPress(.rightArrow) { guard !dialogOpen else { return .ignored }; model.selectStep(1); return .handled }
         .onKeyPress(.space) { guard !dialogOpen, !model.busy else { return .ignored }; model.toggleSelectedChecked(); return .handled }
+        .onKeyPress(keys: ["\\"], phases: [.down, .up]) { press in   // hold \ to see the original, as in Lightroom
+            guard !dialogOpen, model.settings.lutIntensity > 0, !model.settings.lutName.isEmpty else { return .ignored }
+            model.showOriginal = press.phase == .down
+            return .handled
+        }
         .padding(.horizontal, Paper.gap + 2)
         .padding(.bottom, Paper.inner)
     }
