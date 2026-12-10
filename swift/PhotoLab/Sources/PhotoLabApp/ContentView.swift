@@ -404,7 +404,7 @@ struct ContentView: View {
 
     private var lutCategoryList: some View {
         VStack(spacing: 6) {
-            PaperSegmented(options: [("先分類型", false), ("先分廠牌", true)], selection: $lutByBrand)
+            PaperSegmented(options: [("類型", false), ("品牌", true)], selection: $lutByBrand)
             ForEach(lutGroups) { c in
                 let n = LUTPack.films(in: c, installed: model.lutInstalled).count
                 lutRow(c.title, detail: n == 0 ? "未下載" : "\(n) 款", on: lutCategory(of: model.settings.lutName) == c.id) {
