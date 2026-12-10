@@ -8,6 +8,7 @@ struct ContentView: View {
     @State private var showSources = false
     @State private var showLUTHelp = false
     @State private var lutMode = false
+    @State private var outputOpen = false
     @State private var lutCategory: String?          // nil = category list; "mine" = imported files
     @State private var lutByBrand = false
     @State private var lutSub: String?               // second-level group inside lutCategory
@@ -158,15 +159,15 @@ struct ContentView: View {
                 }
             }
             .padding(.bottom, 0)
+            presetCard
             PaperSegmented(options: [("邊框與資訊", false), ("底片風格", true)], selection: $lutMode)
             if lutMode {
                 lutPanel
             } else {
-                presetCard
-                sourceCard
                 frameCard
                 footerCard
             }
+            outputCard
         }
     }
 
@@ -206,12 +207,31 @@ struct ContentView: View {
         return e
     }
 
-    private var sourceCard: some View {
-        PaperCard(title: "來源與輸出", symbol: "tray.and.arrow.down") {
-            PaperDropdown(entries: sourceEntries, compact: false, accessibility: "來源") {
-                Text(model.folders.isEmpty && model.imported.isEmpty ? "還沒有來源，按這裡加入" : model.viewLabel)
-                    .lineLimit(1).truncationMode(.middle)
+    /// Set once, rarely touched: folded to a one-line summary unless opened.
+    private var outputCard: some View {
+        PaperCard(title: "匯出設定", symbol: "square.and.arrow.up") {
+            Button { withAnimation(.easeOut(duration: 0.15)) { outputOpen.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Text(outputSummary).lineLimit(1).truncationMode(.middle).foregroundStyle(Paper.muted)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                        .rotationEffect(.degrees(outputOpen ? 180 : 0))
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain).font(.system(size: 12))
+            .accessibilityLabel(outputOpen ? "收起匯出設定" : "展開匯出設定")
+            if outputOpen { outputControls }
+        }
+    }
+
+    private var outputSummary: String {
+        let width = model.settings.outputWidth == 0 ? "原尺寸" : "寬 \(model.settings.outputWidth) px"
+        return [model.outputDir?.lastPathComponent ?? "尚未選擇資料夾", width, "品質 \(model.settings.outputQuality)"]
+            .joined(separator: "・")
+    }
+
+    @ViewBuilder private var outputControls: some View {
             HStack {
                 Text("輸出到").font(.system(size: 12))
                 Text(model.outputDir?.lastPathComponent ?? "尚未選擇").lineLimit(1).truncationMode(.middle)
@@ -242,7 +262,6 @@ struct ContentView: View {
             Toggle("保留拍攝資訊（不含位置與序號）", isOn: $model.settings.keepExif)
                 .toggleStyle(PaperSwitchStyle())
                 .help("把相機、鏡頭、光圈、快門、ISO、拍攝時間寫進輸出檔；GPS 位置、機身序號、擁有者名稱一律不寫。拍攝時間含時區，公開分享時請留意")
-        }
     }
 
     private var frameCard: some View {
@@ -637,6 +656,22 @@ struct ContentView: View {
                 Text(model.selected?.lastPathComponent ?? "").font(.system(size: 12)).foregroundStyle(Paper.muted)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer()
+                if model.preview != nil, model.settings.lutIntensity > 0, LUTStore.load(model.settings.lutName) != nil {
+                    // press and hold, as in most photo editors: release to go back to the look
+                    Label("按住看原圖", systemImage: "square.split.2x1")
+                        .font(.system(size: 12)).padding(.horizontal, 10).frame(height: 26)
+                        .foregroundStyle(model.showOriginal ? Paper.surface : Paper.ink)
+                        .background(model.showOriginal ? Paper.ink : Paper.surface,
+                                    in: RoundedRectangle(cornerRadius: Paper.controlRadius))
+                        .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink, lineWidth: Paper.thin))
+                        .onLongPressGesture(minimumDuration: 0, maximumDistance: 50,
+                                            pressing: { model.showOriginal = $0 }, perform: {})
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityValue(model.showOriginal ? "顯示原圖" : "顯示底片效果")
+                        .accessibilityAction { model.showOriginal.toggle() }
+                        .onDisappear { model.showOriginal = false }   // a press cut short must not leave the look off
+                        .help("按住滑鼠比較套用底片前的樣子")
+                }
                 zoomBar.opacity(model.preview == nil ? 0 : 1).disabled(model.preview == nil)
             }
         }
@@ -672,8 +707,13 @@ struct ContentView: View {
 
     private var actionBar: some View {
         HStack(spacing: Paper.inner) {
-            Text(model.photos.isEmpty ? "尚未加入來源" : "\(model.photos.count) 張，已勾選 \(model.checkedCount) 張")
-                .font(.system(size: 13, weight: .bold))
+            PaperDropdown(entries: sourceEntries, accessibility: "來源") {
+                Text(model.folders.isEmpty && model.imported.isEmpty ? "還沒有來源，按這裡加入" : model.viewLabel)
+                    .lineLimit(1).truncationMode(.middle).frame(maxWidth: 200, alignment: .leading)
+            }
+            .fixedSize()
+            Text(model.photos.isEmpty ? "" : "\(model.photos.count) 張，已勾選 \(model.checkedCount) 張")
+                .font(.system(size: 13, weight: .bold)).lineLimit(1).fixedSize()
             Spacer()
             Text(model.status).font(.system(size: 12)).foregroundStyle(Paper.muted).lineLimit(1).truncationMode(.middle)
             if model.resetUndo != nil {
@@ -694,7 +734,8 @@ struct ContentView: View {
             Button(model.allChecked ? "取消全選" : "全選") { model.toggleAll() }
                 .buttonStyle(PaperButtonStyle(compact: true)).disabled(model.photos.isEmpty)
             Button { model.export() } label: { Label("匯出勾選的照片", systemImage: "square.and.arrow.up") }
-                .buttonStyle(PaperButtonStyle(filled: true)).help("匯出勾選的照片（⌘E）")
+                .buttonStyle(PaperButtonStyle(filled: true))
+                .help(model.outputDir.map { "匯出到 \($0.path)（⌘E）" } ?? "匯出勾選的照片；會先請你選輸出資料夾（⌘E）")
                 .disabled(model.exporting || model.planning || model.checkedCount == 0)
         }
         .padding(.horizontal, Paper.gap + 2)

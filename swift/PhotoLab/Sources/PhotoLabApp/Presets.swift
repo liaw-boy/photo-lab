@@ -50,6 +50,9 @@ enum Presets {
     static func applyBuiltin(_ values: [String: Any], to s: inout Settings) {
         var n = Settings()
         n.customText = s.customText; n.colorChoice = s.colorChoice; n.customColor = s.customColor; n.style = s.style
+        // built-ins only set the frame and footer: the film look and export settings stay as they were
+        n.lutName = s.lutName; n.lutIntensity = s.lutIntensity
+        n.outputWidth = s.outputWidth; n.outputQuality = s.outputQuality; n.keepExif = s.keepExif
         n.apply(values)
         s = n
     }

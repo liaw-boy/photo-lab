@@ -196,6 +196,8 @@ final class AppModel {
     /// 1 = the whole picture fits the window; larger values render more pixels and let the view scroll.
     var zoom = 1.0 { didSet { if zoom != oldValue { requestPreview() } } }
     static let zoomRange = 1.0...6.0
+    /// While held: the preview without the film look, to compare.
+    var showOriginal = false { didSet { if showOriginal != oldValue { schedulePreview() } } }
     private var previewSourceEdge = 0
 
     private var saveTask: Task<Void, Never>?
@@ -421,7 +423,7 @@ final class AppModel {
         }
         status = photos.isEmpty ? "這裡沒有可用的照片"
             : total > photos.count ? "共 \(total) 張，只載入前 \(photos.count) 張（上限）；請改選單一資料夾"
-            : "已載入 \(photos.count) 張"
+            : ""
         if selected == nil || !photos.contains(where: { $0.url == selected }) { selected = photos.first?.url }
         if photos.isEmpty { preview = nil; previewSource = nil; previewNote = "這裡沒有 JPEG / PNG / TIFF / HEIC 照片" }
         loadThumbs()
@@ -786,6 +788,7 @@ final class AppModel {
         previewTask?.cancel()
         guard let src = previewSource else { return }
         let s = settings, info = previewInfo, res = resources
+        let options = showOriginal ? s.renderOptions(lut: nil) : s.renderOptions
         let target = CGSize(width: previewTarget.width * zoom, height: previewTarget.height * zoom)
         let scale = max(1, NSScreen.main?.backingScaleFactor ?? 2)
         previewTask = Task.detached(priority: .userInitiated) { [weak self] in
@@ -793,7 +796,7 @@ final class AppModel {
             if Task.isCancelled { return }
             var footer: FooterSpec?
             if s.footerOn { footer = FooterSpec(options: s.footerOptions, info: info, resources: res) }
-            guard var out = try? Renderer.render(src, options: s.renderOptions, footer: footer, resources: res),
+            guard var out = try? Renderer.render(src, options: options, footer: footer, resources: res),
                   !Task.isCancelled else { return }
             out = Renderer.fitted(out, into: target)        // reduced once, with a good filter, to the screen pixels
             let img = NSImage(cgImage: out, size: NSSize(width: Double(out.width) / scale,
