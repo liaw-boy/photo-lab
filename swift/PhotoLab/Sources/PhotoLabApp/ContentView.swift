@@ -10,7 +10,7 @@ struct ContentView: View {
     @AppStorage("panel.lutMode") private var lutMode = false
     @AppStorage("panel.outputOpen") private var outputOpen = false
     @State private var lutCategory: String?          // nil = category list; "mine" = imported files
-    @State private var lutByBrand = false
+    @AppStorage("panel.lutByBrand") private var lutByBrand = false
     @State private var lutSub: String?               // second-level group inside lutCategory
     @State private var showSavePreset = false
     @State private var showDeletePreset = false
@@ -318,14 +318,14 @@ struct ContentView: View {
                         } else {
                             let shown = subs.first { $0.id == lutSub } ?? c
                             lutFilmList(shown)
-                                .task(id: "\(shown.id)|\(model.selected?.path ?? "")|\(model.lutInstalled.count)|\(model.photos.first { $0.url == model.selected }?.thumb != nil)") {
-                                    await model.makeSwatches(LUTPack.films(in: shown, installed: model.lutInstalled).map { standard($0).name })
-                                }
                         }
                     }
                 } else {
                     lutCategoryList
                 }
+            }
+            .task(id: "\(swatchNames)|\(model.selected?.path ?? "")|\(model.photos.first { $0.url == model.selected }?.thumb != nil)") {
+                await model.makeSwatches(swatchNames)
             }
             if !model.lutInstalled.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
@@ -352,11 +352,27 @@ struct ContentView: View {
         VStack(spacing: 6) {
             ForEach(subs) { c in
                 let n = LUTPack.films(in: c, installed: model.lutInstalled).count
-                lutRow(c.title, detail: "\(n) 款", on: c.contains(String(model.settings.lutName.dropFirst(LUTPack.root.count + 1)))) {
+                lutRow(c.title, detail: "\(n) 款", on: c.contains(String(model.settings.lutName.dropFirst(LUTPack.root.count + 1))),
+                       swatch: cover(c).flatMap { model.lutSwatches[$0] }) {
                     lutSub = c.id
                 }
             }
         }
+    }
+
+    /// The look shown as a group's preview: its first film's standard variant.
+    private func cover(_ c: LUTPack.Category) -> String? {
+        LUTPack.films(in: c, installed: model.lutInstalled).first.map { standard($0).name }
+    }
+
+    /// Looks whose previews the card on screen needs.
+    private var swatchNames: [String] {
+        guard let id = lutCategory else { return lutGroups.compactMap(cover) + model.lutNames.prefix(1) }
+        if id == "mine" { return model.lutNames }
+        guard let c = lutGroups.first(where: { $0.id == id }) else { return [] }
+        let subs = LUTPack.subgroups(of: c, installed: model.lutInstalled)
+        if subs.count > 1, lutSub == nil { return subs.compactMap(cover) }
+        return LUTPack.films(in: subs.first { $0.id == lutSub } ?? c, installed: model.lutInstalled).map { standard($0).name }
     }
 
     private var lutGroups: [LUTPack.Category] { lutByBrand ? LUTPack.brands : LUTPack.categories }
@@ -407,13 +423,15 @@ struct ContentView: View {
             PaperSegmented(options: [("類型", false), ("品牌", true)], selection: $lutByBrand)
             ForEach(lutGroups) { c in
                 let n = LUTPack.films(in: c, installed: model.lutInstalled).count
-                lutRow(c.title, detail: n == 0 ? "未下載" : "\(n) 款", on: lutCategory(of: model.settings.lutName) == c.id) {
+                lutRow(c.title, detail: n == 0 ? "未下載" : "\(n) 款", on: lutCategory(of: model.settings.lutName) == c.id,
+                       swatch: cover(c).flatMap { model.lutSwatches[$0] }) {
                     lutCategory = c.id; lutSub = nil
                 }
                 .disabled(n == 0)
             }
             lutRow("我的 LUT", detail: model.lutNames.isEmpty ? "加入 .cube" : "\(model.lutNames.count) 個",
-                   on: !model.settings.lutName.isEmpty && lutCategory(of: model.settings.lutName) == nil) {
+                   on: !model.settings.lutName.isEmpty && lutCategory(of: model.settings.lutName) == nil,
+                   swatch: model.lutNames.first.flatMap { model.lutSwatches[$0] }) {
                 lutCategory = "mine"
             }
         }
@@ -448,7 +466,8 @@ struct ContentView: View {
     private var lutMineList: some View {
         VStack(spacing: 6) {
             ForEach(model.lutNames, id: \.self) { n in
-                lutRow((n as NSString).deletingPathExtension, detail: "", on: model.settings.lutName == n) {
+                lutRow((n as NSString).deletingPathExtension, detail: "", on: model.settings.lutName == n,
+                       swatch: model.lutSwatches[n]) {
                     model.settings.lutName = n
                 }
             }
