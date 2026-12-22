@@ -101,7 +101,11 @@ public enum LUTPack {
             return Film(id: k, title: g.title, variants: sorted)
         }
         // by maker the folders interleave: alphabetical keeps a stock's versions together
-        return category.brands == nil ? films : films.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        // (in the app's own language, not the system's, so the order and the previews are the same on every Mac)
+        return category.brands == nil ? films : films.sorted {
+            $0.title.compare($1.title, options: [.caseInsensitive, .numeric, .widthInsensitive], range: nil,
+                             locale: Locale(identifier: "zh_Hant_TW")) == .orderedAscending
+        }
     }
 
     /// Black and white stocks filed outside "bw/" (found by reading the pack's tables: grey output only).
