@@ -46,6 +46,21 @@ struct PaperCard<Content: View>: View {
     }
 }
 
+/// A faint tint under the pointer for clickable things that are not `PaperButtonStyle` buttons.
+struct PaperHover: ViewModifier {
+    var active = true
+    var radius = Paper.controlRadius
+    @Environment(\.isEnabled) private var enabled
+    @State private var hover = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(RoundedRectangle(cornerRadius: radius).fill(Paper.ink.opacity(hover && active && enabled ? 0.07 : 0))
+                .allowsHitTesting(false))
+            .onHover { hover = $0 }
+    }
+}
+
 struct PaperButtonStyle: ButtonStyle {
     var filled = false
     var compact = false
@@ -143,6 +158,7 @@ struct RatioTile: View {
             .frame(maxWidth: .infinity).frame(height: 54)
             .background(selected ? Paper.ink : Paper.fill, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Paper.ink, lineWidth: Paper.thin))
+            .modifier(PaperHover(active: !selected, radius: 10))
         }
         .buttonStyle(.plain)
     }
@@ -214,6 +230,7 @@ struct PaperSegmented<Value: Hashable>: View {
                             }
                         }
                         .contentShape(Rectangle())
+                        .modifier(PaperHover(active: !on, radius: Paper.controlRadius - 2))
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])
@@ -309,7 +326,12 @@ struct PaperSlider: View {
     var valueText: String?
     @Environment(\.isEnabled) private var enabled
     @FocusState private var focused: Bool
+    @GestureState private var dragging = false
     private let knob: CGFloat = 16
+
+    /// The drag or key press that is changing a value right now, so that undo takes all of it as one step.
+    static private(set) var edit: (key: String, window: Double)?
+    private static var drags = 0
 
     var body: some View {
         GeometryReader { g in
@@ -326,13 +348,16 @@ struct PaperSlider: View {
             }
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+            .gesture(DragGesture(minimumDistance: 0).updating($dragging) { _, on, _ in on = true }.onChanged { v in
                 guard enabled else { return }
+                if Self.edit == nil { Self.drags += 1; Self.edit = ("drag \(Self.drags)", .infinity) }
                 let f = Double(min(1, max(0, (v.location.x - knob / 2) / span)))
                 value = range.lowerBound + f * (range.upperBound - range.lowerBound)
-            })
+            }.onEnded { _ in Self.edit = nil })
         }
         .frame(height: 20)
+        .onChange(of: dragging) { _, on in if !on { Self.edit = nil } }     // also when the drag is cut short
+        .onDisappear { if dragging { Self.edit = nil } }
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
@@ -351,7 +376,11 @@ struct PaperSlider: View {
         }
     }
 
-    private func nudge(_ d: Double) { value = min(range.upperBound, max(range.lowerBound, value + d)) }
+    private func nudge(_ d: Double) {
+        Self.edit = ("nudge \(label)", 1)
+        value = min(range.upperBound, max(range.lowerBound, value + d))
+        Self.edit = nil
+    }
 }
 
 /// One line of a `PaperDropdown`: a choice (ticked when current), a section header or a divider.
@@ -468,6 +497,7 @@ struct PaperDropdown<Label: View>: View {
 
     private func pick(_ i: Int) {
         open = false
+        guard entries.indices.contains(i) else { return }       // the list got shorter while it was open
         let a = entries[i].action
         DispatchQueue.main.async(execute: a)      // after the popover is gone (a choice may open a panel)
     }

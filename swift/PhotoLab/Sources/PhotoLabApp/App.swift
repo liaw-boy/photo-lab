@@ -45,6 +45,9 @@ struct PhotoLabApp: App {
         }
     }
 
+    /// The text field's own undo, through the responder chain.
+    private func textAction(_ name: String) { NSApp.sendAction(Selector((name)), to: nil, from: nil) }
+
     var body: some Scene {
         WindowGroup("Photo_Lab") {
             ContentView(model: model)
@@ -67,6 +70,12 @@ struct PhotoLabApp: App {
                 Button("匯出勾選的照片") { model.export() }.keyboardShortcut("e")
                     .disabled(model.busy || model.checkedCount == 0)
                 Button("停止匯出") { model.stopExport() }.keyboardShortcut(".").disabled(!model.exporting)
+            }
+            CommandGroup(replacing: .undoRedo) {
+                Button("復原") { model.namingPreset ? textAction("undo:") : model.undo() }
+                    .keyboardShortcut("z").disabled(!model.canUndo && !model.namingPreset)
+                Button("重做") { model.namingPreset ? textAction("redo:") : model.redo() }
+                    .keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!model.canRedo && !model.namingPreset)
             }
             CommandGroup(after: .pasteboard) {
                 Divider()

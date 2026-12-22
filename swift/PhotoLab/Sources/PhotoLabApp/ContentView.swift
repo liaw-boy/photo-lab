@@ -21,11 +21,16 @@ struct ContentView: View {
     @State private var dragStart: Double?
     @State private var dropTargeted = false
     @FocusState private var stripFocused: Bool
+    @FocusState private var filmsFocused: Bool
+    @State private var filmShown: String?       // the row ↑ ↓ moved to, to scroll it into view
 
     var body: some View {
         HStack(spacing: 0) {
-            ScrollView { settingsPanel.padding(.horizontal, Paper.gap + 2).padding(.vertical, Paper.gap) }
-                .defaultScrollAnchor(.top)
+            ScrollViewReader { proxy in
+                ScrollView { settingsPanel.padding(.horizontal, Paper.gap + 2).padding(.vertical, Paper.gap) }
+                    .defaultScrollAnchor(.top)
+                    .onChange(of: filmShown) { _, row in if let row { proxy.scrollTo(row) } }
+            }
                 .frame(width: 340)
                 .background(Paper.bg)
             VStack(spacing: 0) {
@@ -38,6 +43,8 @@ struct ContentView: View {
         }
         .frame(minWidth: 1100, minHeight: 700)
         .toggleStyle(PaperCheckboxStyle())
+        .onChange(of: showSavePreset) { _, open in model.namingPreset = open }
+        .onChange(of: dialogOpen) { _, open in model.dialogOpen = open }
         .sheet(isPresented: $showSources) { SourceManagerView(model: model) }
         .dropDestination(for: URL.self) { urls, _ in
             let files = urls.filter(\.isFileURL)
@@ -202,8 +209,10 @@ struct ContentView: View {
         var e: [MenuEntry] = [.item("全部照片", checked: model.view == .all) { model.view = .all }]
         e += model.folders.map { f in .item(f.lastPathComponent, checked: model.view == .folder(f)) { model.view = .folder(f) } }
         if !model.imported.isEmpty { e.append(.item("已匯入", checked: model.view == .imported) { model.view = .imported }) }
-        e += [.divider, .item("加入資料夾…  ⌘O") { model.chooseFolder() },
-              .item("匯入照片…  ⇧⌘O") { model.choosePhotos() }, .item("管理來源…") { showSources = true }]
+        if !model.busy {                        // as in the 檔案 menu: no new sources during an export
+            e += [.divider, .item("加入資料夾…  ⌘O") { model.chooseFolder() },
+                  .item("匯入照片…  ⇧⌘O") { model.choosePhotos() }, .item("管理來源…") { showSources = true }]
+        }
         return e
     }
 
@@ -446,13 +455,17 @@ struct ContentView: View {
     }
 
     private func lutFilmList(_ c: LUTPack.Category) -> some View {
-        VStack(spacing: 6) {
-            ForEach(LUTPack.films(in: c, installed: model.lutInstalled)) { film in
+        let films = LUTPack.films(in: c, installed: model.lutInstalled)
+        return VStack(spacing: 6) {
+            ForEach(films) { film in
                 let current = film.variants.contains { $0.name == model.settings.lutName }
                 lutRow(film.title, detail: film.variants.count > 1 ? "\(film.variants.count) 種" : "", on: current,
                        swatch: model.lutSwatches[standard(film).name]) {
                     if !current { model.settings.lutName = standard(film).name }
+                    filmShown = nil
+                    filmsFocused = true
                 }
+                .id(standard(film).name)
                 if current && film.variants.count > 1 {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 4)], spacing: 4) {
                         ForEach(film.variants, id: \.name) { v in
@@ -464,6 +477,18 @@ struct ContentView: View {
                     .padding(.leading, 12)
                 }
             }
+        }
+        .modifier(arrowKeys(films.map { standard($0).name },
+                            at: films.firstIndex { $0.variants.contains { $0.name == model.settings.lutName } }))
+    }
+
+    /// ↑ ↓ pick the previous / next look of the list, once one was clicked.
+    private func arrowKeys(_ names: [String], at current: Int?) -> some ViewModifier {
+        ArrowKeys(focus: $filmsFocused, photos: PhotoKeys(model: model, blocked: dialogOpen)) { d in
+            guard !dialogOpen, !names.isEmpty else { return false }
+            let next = current.map { min(names.count - 1, max(0, $0 + d)) } ?? (d > 0 ? 0 : names.count - 1)
+            if next != current { model.settings.lutName = names[next]; filmShown = names[next] }
+            return true
         }
     }
 
@@ -477,7 +502,10 @@ struct ContentView: View {
                 lutRow((n as NSString).deletingPathExtension, detail: "", on: model.settings.lutName == n,
                        swatch: model.lutSwatches[n]) {
                     model.settings.lutName = n
+                    filmShown = nil
+                    filmsFocused = true
                 }
+                .id(n)
             }
             HStack(spacing: 6) {
                 Button("加入…") { model.importLUTs() }.buttonStyle(PaperButtonStyle(compact: true))
@@ -488,6 +516,7 @@ struct ContentView: View {
                     .font(.system(size: 12)).foregroundStyle(Paper.muted)
             }
         }
+        .modifier(arrowKeys(model.lutNames, at: model.lutNames.firstIndex(of: model.settings.lutName)))
     }
 
     private func lutRow(_ title: String, detail: String, on: Bool, swatch: NSImage? = nil, opens: Bool = false,
@@ -511,6 +540,7 @@ struct ContentView: View {
             .contentShape(Rectangle())
             .background(on ? Paper.ink.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: Paper.controlRadius))
             .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink.opacity(0.2), lineWidth: 0.5))
+            .modifier(PaperHover(active: !on))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -547,6 +577,10 @@ struct ContentView: View {
                 }
                 .buttonStyle(PaperButtonStyle(filled: activeLook == nil, compact: true))
                 fieldToggles.disabled(!layoutUsesFields)
+                if !layoutUsesFields {
+                    Text(model.settings.layout == "logo" ? "這個樣式只有 logo，沒有欄位可選" : "這個樣式的欄位請按「編輯樣式…」調整")
+                        .font(.system(size: 11)).foregroundStyle(Paper.muted)
+                }
                 PaperTextField(placeholder: "自訂文字（例如地點）", text: $model.settings.customText)
                 PaperMenu(title: "日期格式", options: Settings.dateFormats, selection: $model.settings.dateFormat)
                     .disabled(model.settings.layout == "logo")
@@ -698,6 +732,12 @@ struct ContentView: View {
         }
             // below the photo, not over it: a floating bar hid the footer being checked
             HStack {
+                Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+                    .buttonStyle(PaperButtonStyle(compact: true)).accessibilityLabel("復原").help("復原設定（⌘Z）")
+                    .disabled(!model.canUndo)
+                Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward") }
+                    .buttonStyle(PaperButtonStyle(compact: true)).accessibilityLabel("重做").help("重做（⇧⌘Z）")
+                    .disabled(!model.canRedo)
                 Text(model.selected?.lastPathComponent ?? "").font(.system(size: 12)).foregroundStyle(Paper.muted)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer()
@@ -717,7 +757,7 @@ struct ContentView: View {
                         .onDisappear { model.showOriginal = false }   // a press cut short must not leave the look off
                         .help("按住滑鼠（或在照片列按住 \\ 鍵）比較套用底片前的樣子")
                 }
-                zoomBar.opacity(model.preview == nil ? 0 : 1).disabled(model.preview == nil)
+                zoomBar.fixedSize().opacity(model.preview == nil ? 0 : 1).disabled(model.preview == nil)
             }
         }
         .padding(.horizontal, Paper.gap + 2)
@@ -764,9 +804,6 @@ struct ContentView: View {
                 .font(.system(size: 13, weight: .bold)).lineLimit(1).fixedSize()
             Spacer()
             Text(model.status).font(.system(size: 12)).foregroundStyle(Paper.muted).lineLimit(1).truncationMode(.middle)
-            if model.resetUndo != nil {
-                Button("復原") { model.undoReset() }.buttonStyle(PaperButtonStyle(compact: true))
-            }
             if let dir = model.lastExportDir, !model.exporting {
                 Button { model.reveal(dir) } label: { Label("在 Finder 顯示", systemImage: "folder") }
                     .buttonStyle(PaperButtonStyle(compact: true))
@@ -781,7 +818,7 @@ struct ContentView: View {
             }
             Button(model.allChecked ? "取消全選" : "全選") { model.toggleAll() }
                 .buttonStyle(PaperButtonStyle(compact: true)).disabled(model.photos.isEmpty)
-            Button { model.export() } label: { Label("匯出勾選的照片", systemImage: "square.and.arrow.up") }
+            Button { model.export() } label: { Label(model.checkedCount == 0 ? "匯出勾選的照片" : "匯出 \(model.checkedCount) 張", systemImage: "square.and.arrow.up") }
                 .buttonStyle(PaperButtonStyle(filled: true))
                 .help(model.outputDir.map { "匯出到 \($0.path)（⌘E）" } ?? "匯出勾選的照片；會先請你選輸出資料夾（⌘E）")
                 .disabled(model.exporting || model.planning || model.checkedCount == 0)
@@ -824,6 +861,7 @@ struct ContentView: View {
                     .contextMenu {
                         Button("在 Finder 顯示") { model.reveal(item.url) }
                         Button(item.checked ? "取消勾選" : "勾選") { item.checked.toggle() }
+                        Button("只勾選這張") { model.checkOnly(item.url) }
                     }
                     .id(item.url)
                 }
@@ -839,16 +877,41 @@ struct ContentView: View {
         .focusable()
         .focusEffectDisabled()
         .focused($stripFocused)
-        .onKeyPress(.leftArrow) { guard !dialogOpen else { return .ignored }; model.selectStep(-1); return .handled }
-        .onKeyPress(.rightArrow) { guard !dialogOpen else { return .ignored }; model.selectStep(1); return .handled }
-        .onKeyPress(.space) { guard !dialogOpen, !model.busy else { return .ignored }; model.toggleSelectedChecked(); return .handled }
-        .onKeyPress(keys: ["\\"], phases: [.down, .up]) { press in   // hold \ to see the original, as in Lightroom
-            guard !dialogOpen, model.settings.lutIntensity > 0, !model.settings.lutName.isEmpty else { return .ignored }
-            model.showOriginal = press.phase == .down
-            return .handled
-        }
+        .modifier(PhotoKeys(model: model, blocked: dialogOpen))
         .padding(.horizontal, Paper.gap + 2)
         .padding(.bottom, Paper.inner)
+    }
+}
+
+/// Keys for the photo on screen: ← → previous / next, space ticks, hold \ for the original (as in Lightroom).
+private struct PhotoKeys: ViewModifier {
+    let model: AppModel
+    let blocked: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onKeyPress(.leftArrow) { guard !blocked else { return .ignored }; model.selectStep(-1); return .handled }
+            .onKeyPress(.rightArrow) { guard !blocked else { return .ignored }; model.selectStep(1); return .handled }
+            .onKeyPress(.space) { guard !blocked, !model.busy else { return .ignored }; model.toggleSelectedChecked(); return .handled }
+            .onKeyPress(keys: ["\\"], phases: [.down, .up]) { press in
+                guard !blocked, model.settings.lutIntensity > 0, !model.settings.lutName.isEmpty else { return .ignored }
+                model.showOriginal = press.phase == .down
+                return .handled
+            }
+    }
+}
+
+/// A list that takes ↑ ↓ while it has the focus; the photo keys keep working there.
+private struct ArrowKeys: ViewModifier {
+    let focus: FocusState<Bool>.Binding
+    let photos: PhotoKeys
+    let step: (Int) -> Bool
+
+    func body(content: Content) -> some View {
+        content.focusable().focusEffectDisabled().focused(focus)
+            .onKeyPress(.upArrow) { step(-1) ? .handled : .ignored }
+            .onKeyPress(.downArrow) { step(1) ? .handled : .ignored }
+            .modifier(photos)
     }
 }
 
@@ -874,6 +937,7 @@ struct ThumbTile: View {
                 .help(item.url.path)
         }
         .contentShape(Rectangle())
+        .modifier(PaperHover(active: !isSelected, radius: 12))
         .onTapGesture(perform: select)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(item.name + (item.checked ? "，已勾選" : "") + (markText.isEmpty ? "" : "，\(markText)"))

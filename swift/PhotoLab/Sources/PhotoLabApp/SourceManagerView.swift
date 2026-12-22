@@ -31,8 +31,8 @@ struct SourceManagerView: View {
             }
             .frame(minHeight: 220)
             HStack {
-                Button("＋ 資料夾") { model.chooseFolder() }.buttonStyle(PaperButtonStyle(compact: true))
-                Button("＋ 照片") { model.choosePhotos() }.buttonStyle(PaperButtonStyle(compact: true))
+                Button("＋ 資料夾") { model.chooseFolder() }.buttonStyle(PaperButtonStyle(compact: true)).disabled(model.busy)
+                Button("＋ 照片") { model.choosePhotos() }.buttonStyle(PaperButtonStyle(compact: true)).disabled(model.busy)
                 Button("清除失效項目") { model.clearMissing() }.buttonStyle(PaperButtonStyle(compact: true))
                 Spacer()
                 Button("完成") { dismiss() }.buttonStyle(PaperButtonStyle(filled: true, compact: true))

@@ -186,7 +186,7 @@ struct StyleEditorView: View {
         if let i = lines.firstIndex(where: { $0.items.count < FooterStyle.maxItems }) {
             return dropChip(raw, block: block, line: i, index: nil)
         }
-        guard lines.count < FooterStyle.maxLines else { return false }
+        guard Dragged(raw) != nil, lines.count < FooterStyle.maxLines else { return false }
         model.editStyle { $0.modify(block) { $0.lines.append(StyleLine(items: [])) } }
         let ok = dropChip(raw, block: block, line: lines.count, index: nil)
         if !ok { model.editStyle { $0.modify(block) { $0.lines.removeLast() } } }

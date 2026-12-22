@@ -138,8 +138,12 @@ final class AppModel {
     var settings = Settings() {
         didSet {
             guard settings != oldValue else { return }
+            if !restoring {
+                history.record(Snapshot(settings: oldValue, preset: presetName, styleBase: styleBase),
+                               key: PaperSlider.edit?.key ?? Self.typedChange(oldValue, settings),
+                               window: PaperSlider.edit?.window ?? 1, at: ProcessInfo.processInfo.systemUptime)
+            }
             if settings.layout != "custom" { styleBase = nil }
-            resetUndo = nil                     // a later change makes 復原 meaningless
             schedulePreview(); scheduleSave()
         }
     }
@@ -190,8 +194,13 @@ final class AppModel {
     var overwritePrompt: OverwritePrompt?
     /// Output folder of the last finished export (for 在 Finder 顯示).
     var lastExportDir: URL?
-    /// What 重設 replaced, so that it can be undone until the settings change again.
-    private(set) var resetUndo: (settings: Settings, preset: String, checked: [URL: Bool])?
+    /// Every settings change, for 復原 / 重做.
+    private var history = History<Snapshot>()
+    private var restoring = false
+    /// The 儲存預設 name field is open: ⌘Z belongs to its text.
+    var namingPreset = false
+    /// Any dialog is open: its question is about the settings of that moment, so no undo behind it.
+    var dialogOpen = false
     var fonts: [(key: String, label: String)] = []
     /// Pixels available to the preview (view size x screen scale); the render is reduced to fit it exactly.
     var previewTarget = CGSize(width: 1400, height: 1400) { didSet { if previewTarget != oldValue { requestPreview() } } }
@@ -219,7 +228,7 @@ final class AppModel {
     @ObservationIgnored let headerIcon: NSImage? = {
         guard let icon = NSImage(contentsOf: AppPaths.iconURL()),
               let cg = icon.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-        let m = Int(Double(cg.width) * 0.125)   // margin (9.5 %) + the artwork's own corner, so only the square body is left
+        let m = Int(Double(cg.width) * 0.1)   // the transparent margin; the view clips the corners rounder than the artwork's own
         let rect = CGRect(x: m, y: m, width: cg.width - 2 * m, height: cg.height - 2 * m)
         guard let cropped = cg.cropping(to: rect) else { return icon }
         return NSImage(cgImage: cropped, size: NSSize(width: 40, height: 40))
@@ -254,6 +263,7 @@ final class AppModel {
         appearance = saved.appearance
         thumbHeight = saved.thumbHeight
         fonts = FooterSpec.availableFonts(resources: resources)
+        history = History()                     // loading the saved settings is not a step
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
                                                queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.saveNow() }
@@ -461,24 +471,73 @@ final class AppModel {
     /// 重設: back to the plain look - a white border only (no rounded corners, no camera footer) - with every photo
     /// ticked again and the 完成 / 失敗 / 略過 marks cleared. Sources and the output folder stay.
     func reset() {
-        let before = (settings, presetName, Dictionary(photos.map { ($0.url, $0.checked) }, uniquingKeysWith: { a, _ in a }))
+        history.record(snapshot(checks: true), key: nil, at: ProcessInfo.processInfo.systemUptime)
+        restoring = true
         settings = Settings()
-        resetUndo = before
+        restoring = false
         presetName = Presets.placeholder
         styleBase = nil
         for i in photos.indices { photos[i].checked = true; photos[i].mark = .none }
         checkedState = [:]
         zoom = 1
-        status = "已重設：只加白邊"
+        status = "已重設：只加白邊（⌘Z 可復原）"
     }
 
-    func undoReset() {
-        guard let u = resetUndo else { return }
-        resetUndo = nil
-        settings = u.settings
-        presetName = u.preset
-        for i in photos.indices { photos[i].checked = u.checked[photos[i].url] ?? true }
-        status = "已復原重設前的設定"
+    // MARK: undo
+
+    /// `checked` (of every source, not only the ones on screen) only for 重設, the one step that also changes the ticks.
+    private struct Snapshot {
+        var settings: Settings
+        var preset: String
+        var styleBase: String?
+        var checked: [URL: Bool]?
+    }
+
+    private func snapshot(checks: Bool) -> Snapshot {
+        Snapshot(settings: settings, preset: presetName, styleBase: styleBase,
+                 checked: checks ? photos.reduce(into: checkedState) { $0[$1.url] = $1.checked } : nil)
+    }
+
+    /// The setting the text field or the colour picker is changing; nil for any other change.
+    private static func typedChange(_ a: Settings, _ b: Settings) -> String? {
+        let old = a.json, new = b.json
+        let changed = old.keys.filter { k in !(old[k] as AnyObject).isEqual(new[k] as AnyObject) }
+        guard changed.count == 1, let key = changed.first,
+              ["custom_text", "custom_color"].contains(key) else { return nil }
+        return key
+    }
+
+    /// Not while an export is being planned or a dialog is open: they go by the settings of that moment.
+    var canUndo: Bool { history.canUndo && !planning && !dialogOpen && overwritePrompt == nil }
+    var canRedo: Bool { history.canRedo && !planning && !dialogOpen && overwritePrompt == nil }
+
+    func undo() {
+        guard canUndo, let s = history.undo({ snapshot(checks: $0.checked != nil) }) else { return }
+        restore(s)
+        status = "已復原"
+    }
+
+    func redo() {
+        guard canRedo, let s = history.redo({ snapshot(checks: $0.checked != nil) }) else { return }
+        restore(s)
+        status = "已重做"
+    }
+
+    private func restore(_ s: Snapshot) {
+        restoring = true
+        settings = s.settings
+        restoring = false
+        styleBase = s.styleBase
+        presetName = presetNames.contains(s.preset) ? s.preset : Presets.placeholder    // it may be deleted by now
+        if let checked = s.checked {
+            checkedState = checked
+            for i in photos.indices { photos[i].checked = checked[photos[i].url] ?? true }
+        }
+    }
+
+    /// Ticks one photo and unticks the rest.
+    func checkOnly(_ url: URL) {
+        for i in photos.indices { photos[i].checked = photos[i].url == url }
     }
 
     /// File names that occur more than once in the list (photos of different folders): their tiles show the folder.
@@ -508,7 +567,6 @@ final class AppModel {
     var presetNames: [String] { Presets.builtinNames + presets.keys.sorted() }
 
     func applyPreset(_ name: String) {
-        presetName = name
         if let b = Presets.builtin.first(where: { $0.name == name }) {
             var s = settings
             Presets.applyBuiltin(b.values, to: &s)
@@ -516,6 +574,7 @@ final class AppModel {
         } else if let d = presets[name] {
             settings = Settings(json: d)
         }
+        presetName = name                       // after the settings: their undo step keeps the old name
         status = "已套用預設：\(name)"
     }
 
