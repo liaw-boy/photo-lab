@@ -24,15 +24,21 @@ struct ContentView: View {
     @FocusState private var filmsFocused: Bool
     @State private var filmShown: String?       // the row ↑ ↓ moved to, to scroll it into view
 
-    var body: some View {
+    // In pieces (body > presetDialogs > window > settingsColumn): as one expression it is too long for the type
+    // checker of the older Swift that CI uses.
+    private var settingsColumn: some View {
+        ScrollViewReader { proxy in
+            ScrollView { settingsPanel.padding(.horizontal, Paper.gap + 2).padding(.vertical, Paper.gap) }
+                .defaultScrollAnchor(.top)
+                .onChange(of: filmShown) { _, row in if let row { proxy.scrollTo(row) } }
+        }
+        .frame(width: 340)
+        .background(Paper.bg)
+    }
+
+    private var window: some View {
         HStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView { settingsPanel.padding(.horizontal, Paper.gap + 2).padding(.vertical, Paper.gap) }
-                    .defaultScrollAnchor(.top)
-                    .onChange(of: filmShown) { _, row in if let row { proxy.scrollTo(row) } }
-            }
-                .frame(width: 340)
-                .background(Paper.bg)
+            settingsColumn
             VStack(spacing: 0) {
                 previewArea
                 splitter
@@ -65,6 +71,10 @@ struct ContentView: View {
                     .allowsHitTesting(false)
             }
         }
+    }
+
+    private var presetDialogs: some View {
+        window
         .paperDialog("儲存預設", isPresented: $showSavePreset, message: "把目前的邊框與相機資訊設定存成一組預設。",
                      field: ("預設名稱（最多 30 字）", $presetNameInput), buttons: [
             DialogButton(label: "取消", role: .cancel),
@@ -78,6 +88,10 @@ struct ContentView: View {
             DialogButton(label: "取消", role: .cancel),
             DialogButton(label: "覆蓋", role: .primary) { _ = model.savePreset(named: presetNameInput, overwrite: true) },
         ])
+    }
+
+    var body: some View {
+        presetDialogs
         .paperDialog("哪裡可以找到 LUT？", isPresented: $showLUTHelp, message: """
             Photo_Lab 不內含任何 LUT，請使用你有權使用的 .cube 檔（3D、33 或 64 格常見）。
 
