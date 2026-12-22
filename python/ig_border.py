@@ -400,6 +400,8 @@ def _text_img(text, size, color, bold=False, key="auto"):
     l, t, r, b = font.getbbox(text)
     im = Image.new("RGBA", (max(1, r - l), max(1, b - t)), (0, 0, 0, 0))
     ImageDraw.Draw(im).text((-l, -t), text, font=font, fill=tuple(color) + (255,))
+    # pixels below the baseline ("p", "g", ",") and lines of text; logos have neither
+    im.info.update(descent=round(b - font.getmetrics()[0]), lines=1)
     return im
 
 
@@ -489,7 +491,8 @@ def _row(segs, gap, divider, color=(0, 0, 0)):
     segs = [s for s in segs if s is not None]
     if not segs:
         return None
-    h = max(s.height for s in segs)
+    descent = max(s.info.get("descent", 0) for s in segs)      # logos stand on their bottom edge
+    h = max(s.height - s.info.get("descent", 0) for s in segs) + descent
     parts = []
     for i, s in enumerate(segs):
         if i and divider:
@@ -500,12 +503,13 @@ def _row(segs, gap, divider, color=(0, 0, 0)):
     x = 0
     for kind, p in parts:
         if kind == "img":
-            row.alpha_composite(p, (x, h - p.height))          # bottom edges on one line
+            row.alpha_composite(p, (x, h - descent + p.info.get("descent", 0) - p.height))      # one baseline
             x += p.width + gap
         else:
             ImageDraw.Draw(row).line([(x, h * 0.1), (x, h * 0.9)], fill=tuple(color) + (110,),
                                      width=max(1, h // 14))
             x += p + gap
+    row.info.update(descent=descent, lines=max(s.info.get("lines", 0) for s in segs))
     return row
 
 
@@ -517,13 +521,41 @@ def _stack(rows, gap, align):
     if not rows:
         return None
     w = max(r.width for r in rows)
-    h = sum(r.height for r in rows) + gap * (len(rows) - 1)
+    # the gap starts at the baseline: a "p" hangs into it and does not push the next row down
+    descents = [r.info.get("descent", 0) for r in rows]
+    h = sum(r.height for r in rows) - sum(descents[:-1]) + gap * (len(rows) - 1)
     out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     y = 0
-    for r in rows:
+    for r, below in zip(rows, descents):
         x = {"left": 0, "right": w - r.width}.get(align, (w - r.width) // 2)
         out.alpha_composite(r, (x, y))
-        y += r.height + gap
+        y += r.height - below + gap
+    out.info.update(descent=descents[-1], lines=sum(r.info.get("lines", 0) for r in rows))
+    return out
+
+
+def _fit_piece(im, w, h):
+    out = im.resize((w, h), Image.LANCZOS)
+    out.info.update(descent=round(im.info.get("descent", 0) * h / im.height), lines=im.info.get("lines", 0))
+    return out
+
+
+def _tops(parts, mid):
+    """Top edge of each block, centred on `mid`. Blocks with the same number of text lines are centred as one, on a
+    common baseline: centring each by its own height would let a "p" or a logo in one of them shift its lines."""
+    def dims(im):
+        d = im.info.get("descent", 0)
+        return im.height - d, d
+
+    out = []
+    for p in parts:
+        if p is None:
+            out.append(0)
+            continue
+        n = p.info.get("lines", 0)
+        peers = [q for q in parts if q is not None and q.info.get("lines", 0) == n] if n else [p]
+        above, below = max(dims(q)[0] for q in peers), max(dims(q)[1] for q in peers)
+        out.append(round(mid - (above + below) / 2) + above - dims(p)[0])
     return out
 
 
@@ -614,7 +646,7 @@ def render_footer(footer, base_band, theme=THEME_DARK_TEXT):
             left = _row([outer_logo, names_l], round(gap * 0.7), False)
             right = params_r
         if divider and not mirror and right is not None:   # thin line just left of the right-hand block
-            right = _row([Image.new("RGBA", (1, right.height), (0, 0, 0, 0)), right], round(gap * 0.6), True, weak)
+            right = _row([Image.new("RGBA", (1, max(1, right.height - right.info["descent"])), (0, 0, 0, 0)), right], round(gap * 0.6), True, weak)
         parts = [left, right] + ([center] if center is not None else [])
         return parts if any(p is not None for p in parts) else None
 
@@ -656,7 +688,7 @@ def render_footer(footer, base_band, theme=THEME_DARK_TEXT):
 
         left, centre, right = (build_block(n) for n in ("left", "center", "right"))
         if style.get("divider") and right is not None:           # thin line just left of the right-hand block
-            right = _row([Image.new("RGBA", (1, right.height), (0, 0, 0, 0)), right], round(gap * 0.6), True, weak)
+            right = _row([Image.new("RGBA", (1, max(1, right.height - right.info["descent"])), (0, 0, 0, 0)), right], round(gap * 0.6), True, weak)
         parts = [left, right, centre]
         return parts if any(p is not None for p in parts) else None
 
@@ -1011,8 +1043,8 @@ def build_canvas(img, ratio, thickness, max_edge, footer=None, style="white", co
         if len(parts) == 1:
             p = parts[0]
             if p.width > w:
-                p = p.resize((w, max(1, round(p.height * w / p.width))), Image.LANCZOS)
-            canvas.paste(p, (px + (w - p.width) // 2, round(y_mid - p.height / 2)), p)
+                p = _fit_piece(p, w, max(1, round(p.height * w / p.width)))
+            canvas.paste(p, (px + (w - p.width) // 2, _tops([p], y_mid)[0]), p)
         else:
             left, right = parts[0], parts[1]
             centre = parts[2] if len(parts) > 2 else None
@@ -1023,19 +1055,20 @@ def build_canvas(img, ratio, thickness, max_edge, footer=None, style="white", co
             def fit(im):
                 if im is None or s >= 1:
                     return im
-                return im.resize((max(1, round(im.width * s)), max(1, round(im.height * s))), Image.LANCZOS)
+                return _fit_piece(im, max(1, round(im.width * s)), max(1, round(im.height * s)))
 
             left, right, centre = fit(left), fit(right), fit(centre)
+            y = _tops([left, right, centre], y_mid)
             if left is not None:
-                canvas.paste(left, (px, round(y_mid - left.height / 2)), left)
+                canvas.paste(left, (px, y[0]), left)
             if right is not None:
-                canvas.paste(right, (px + w - right.width, round(y_mid - right.height / 2)), right)
+                canvas.paste(right, (px + w - right.width, y[1]), right)
             if centre is not None:        # middle of the free space between the two blocks
                 lend = px + (left.width if left is not None else 0)
                 rstart = px + w - (right.width if right is not None else 0)
                 cx = (lend + rstart - centre.width) // 2
                 cx = min(max(cx, lend), max(lend, rstart - centre.width))
-                canvas.paste(centre, (cx, round(y_mid - centre.height / 2)), centre)
+                canvas.paste(centre, (cx, y[2]), centre)
     return canvas
 
 

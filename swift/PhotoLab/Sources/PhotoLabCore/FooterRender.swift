@@ -7,6 +7,11 @@ import ImageIO
 /// changes the numbers.
 struct Piece {
     let image: CGImage
+    /// Pixels below the (last) text baseline ("p", "g", ","); 0 for logos, which stand on their bottom edge.
+    var descent = 0
+    /// Lines of text in it, 0 for logos: blocks with as many lines as each other share a baseline.
+    var lines = 0
+    init(_ image: CGImage) { self.image = image }
     var width: Int { image.width }
     var height: Int { image.height }
 }
@@ -40,7 +45,10 @@ struct FooterRenderer {
     func resized(_ p: Piece, _ w: Int, _ h: Int) -> Piece? {
         guard let c = context(w, h) else { return nil }
         c.draw(p.image, in: CGRect(x: 0, y: 0, width: max(1, w), height: max(1, h)))
-        return c.makeImage().map(Piece.init)
+        var piece = c.makeImage().map(Piece.init)
+        piece?.descent = Renderer.rnd(Double(p.descent) * Double(h) / Double(p.height))
+        piece?.lines = p.lines
+        return piece
     }
 
     // MARK: text
@@ -58,7 +66,8 @@ struct FooterRenderer {
         ])
         let line = CTLineCreateWithAttributedString(attr)
         let b = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-        guard b.width.isFinite, b.height.isFinite, let c = context(Int(ceil(b.width)), Int(ceil(b.height))) else {
+        guard b.width.isFinite, b.height.isFinite, b.minX.isFinite, b.minY.isFinite,      // text without ink: null rect
+              let c = context(Int(ceil(b.width)), Int(ceil(b.height))) else {
             return nil
         }
         c.setShouldSmoothFonts(false)
@@ -68,7 +77,10 @@ struct FooterRenderer {
         c.textPosition = CGPoint(x: -b.minX, y: -b.minY)
         CTLineDraw(line, c)
         FooterRenderer.embolden(c)
-        return c.makeImage().map(Piece.init)
+        var piece = c.makeImage().map(Piece.init)
+        piece?.descent = Int((-b.minY).rounded())
+        piece?.lines = 1
+        return piece
     }
 
     /// Core Graphics' grey-scale anti-aliasing comes out lighter than the FreeType rendering the Python renderer (and
@@ -101,7 +113,8 @@ struct FooterRenderer {
     func row(_ segs: [Piece?], gap: Int, divider: Bool, color: RGB = (0, 0, 0)) -> Piece? {
         let s = segs.compactMap { $0 }
         guard !s.isEmpty else { return nil }
-        let h = s.map(\.height).max()!
+        let descent = s.map(\.descent).max()!
+        let h = s.map { $0.height - $0.descent }.max()! + descent
         let n = s.count
         let dividers = divider ? n - 1 : 0
         let w = s.map(\.width).reduce(0, +) + dividers + gap * (n - 1 + dividers)
@@ -116,26 +129,33 @@ struct FooterRenderer {
                 c.fill(CGRect(x: x, y: h - bottom - 1, width: lw, height: bottom - top + 1))
                 x += 1 + gap
             }
-            draw(p, in: c, x: x, y: h - p.height, canvasHeight: h)      // bottom edges on one line
+            draw(p, in: c, x: x, y: h - descent + p.descent - p.height, canvasHeight: h)      // one baseline
             x += p.width + gap
         }
-        return c.makeImage().map(Piece.init)
+        var piece = c.makeImage().map(Piece.init)
+        piece?.descent = descent
+        piece?.lines = s.map(\.lines).max()!
+        return piece
     }
 
-    /// Rows one above the other (two at most), aligned left / centre / right.
+    /// Rows one above the other (two at most), aligned left / centre / right. The gap starts at the baseline, so a
+    /// "p" hangs into it and does not push the next row down.
     func stack(_ rows: [Piece?], gap: Int, align: String) -> Piece? {
         let r = Array(rows.compactMap { $0 }.prefix(2))
         guard !r.isEmpty else { return nil }
         let w = r.map(\.width).max()!
-        let h = r.map(\.height).reduce(0, +) + gap * (r.count - 1)
+        let h = r.map { $0.height - $0.descent }.reduce(0, +) + gap * (r.count - 1) + r.last!.descent
         guard let c = context(w, h) else { return nil }
         var y = 0
         for p in r {
             let x = align == "left" ? 0 : (align == "right" ? w - p.width : (w - p.width) / 2)
             draw(p, in: c, x: x, y: y, canvasHeight: h)
-            y += p.height + gap
+            y += p.height - p.descent + gap
         }
-        return c.makeImage().map(Piece.init)
+        var piece = c.makeImage().map(Piece.init)
+        piece?.descent = r.last!.descent
+        piece?.lines = r.map(\.lines).reduce(0, +)
+        return piece
     }
 
     // MARK: logos
@@ -383,7 +403,7 @@ struct FooterRenderer {
                 right = paramsR
             }
             if divider && !mirror, let rt = right {
-                right = row([spacer(1, rt.height), rt], gap: r(Double(gap) * 0.6), divider: true, color: weak)
+                right = row([spacer(1, rt.height - rt.descent), rt], gap: r(Double(gap) * 0.6), divider: true, color: weak)
             }
             let parts: [Piece?] = [left, right] + (centre != nil ? [centre] : [])
             return parts.contains(where: { $0 != nil }) ? parts : nil
@@ -427,7 +447,7 @@ struct FooterRenderer {
             let left = buildBlock("left"), centre = buildBlock("center")
             var right = buildBlock("right")
             if style.divider, let rt = right {
-                right = row([spacer(1, rt.height), rt], gap: r(Double(gap) * 0.6), divider: true, color: weak)
+                right = row([spacer(1, rt.height - rt.descent), rt], gap: r(Double(gap) * 0.6), divider: true, color: weak)
             }
             let parts: [Piece?] = [left, right, centre]
             return parts.contains(where: { $0 != nil }) ? parts : nil

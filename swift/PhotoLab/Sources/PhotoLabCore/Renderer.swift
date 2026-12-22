@@ -114,16 +114,26 @@ public enum Renderer {
         return out
     }
 
+    /// Top edge of each block, centred on `mid`. Blocks with the same number of text lines are centred as one, on a
+    /// common baseline: centring each by its own height would let a "p" or a logo in one of them shift its lines.
+    static func tops(_ parts: [Piece?], mid: Double) -> [Int] {
+        parts.map { part in
+            guard let p = part else { return 0 }
+            let peers = p.lines == 0 ? [p] : parts.compactMap { $0 }.filter { $0.lines == p.lines }
+            let above = peers.map { $0.height - $0.descent }.max()!, below = peers.map(\.descent).max()!
+            return rnd(mid - Double(above + below) / 2) + above - (p.height - p.descent)
+        }
+    }
+
     /// Footer pieces under the photo: one centred, or left + right (+ a centre block in the free space).
     static func placeFooter(_ fr: FooterRenderer, _ parts: [Piece?], in ctx: CGContext, canvasHeight ch: Int, px: Int,
                             py: Int, w: Int, h: Int, pad: Int, fh: Int, baseBand: Int) {
         let yMid = Double(py + h) + Double(pad + fh) / 2          // centre of the strip under the photo
         let gapMid = rnd(Double(baseBand) * 0.5)
-        func top(_ p: Piece) -> Int { rnd(yMid - Double(p.height) / 2) }
         if parts.count == 1 {
             guard var p = parts[0] else { return }
             if p.width > w, let q = fr.resized(p, w, max(1, rnd(Double(p.height) * Double(w) / Double(p.width)))) { p = q }
-            fr.draw(p, in: ctx, x: px + (w - p.width) / 2, y: top(p), canvasHeight: ch)
+            fr.draw(p, in: ctx, x: px + (w - p.width) / 2, y: tops([p], mid: yMid)[0], canvasHeight: ch)
             return
         }
         var left = parts[0], right = parts[1]
@@ -136,14 +146,15 @@ public enum Renderer {
             return fr.resized(p, max(1, rnd(Double(p.width) * s)), max(1, rnd(Double(p.height) * s))) ?? p
         }
         left = fit(left); right = fit(right); centre = fit(centre)
-        if let l = left { fr.draw(l, in: ctx, x: px, y: top(l), canvasHeight: ch) }
-        if let r = right { fr.draw(r, in: ctx, x: px + w - r.width, y: top(r), canvasHeight: ch) }
+        let y = tops([left, right, centre], mid: yMid)
+        if let l = left { fr.draw(l, in: ctx, x: px, y: y[0], canvasHeight: ch) }
+        if let r = right { fr.draw(r, in: ctx, x: px + w - r.width, y: y[1], canvasHeight: ch) }
         if let c = centre {                       // middle of the free space between the two blocks
             let lend = px + (left?.width ?? 0)
             let rstart = px + w - (right?.width ?? 0)
             var cx = (lend + rstart - c.width) / 2
             cx = min(max(cx, lend), max(lend, rstart - c.width))
-            fr.draw(c, in: ctx, x: cx, y: top(c), canvasHeight: ch)
+            fr.draw(c, in: ctx, x: cx, y: y[2], canvasHeight: ch)
         }
     }
 
