@@ -516,10 +516,19 @@ def _row(segs, gap, divider, color=(0, 0, 0)):
 MAX_STACK_LINES = 2      # a stack of text rows never has more than two lines
 
 
-def _stack(rows, gap, align):
+def _second_row(*blocks):
+    """The tallest second row (above its baseline) of blocks that stand side by side. With it, all of them get the
+    same line spacing, also when only one has a logo or Chinese text (taller than digits) there."""
+    blocks = [[r for r in rows if r is not None] for rows in blocks]
+    return max((b[1].height - b[1].info.get("descent", 0) for b in blocks if len(b) > 1), default=0)
+
+
+def _stack(rows, gap, align, second=0):
     rows = [r for r in rows if r is not None][:MAX_STACK_LINES]
     if not rows:
         return None
+    if len(rows) == 2:                                  # see _second_row: keeps the first rows level too
+        gap += max(0, second - (rows[1].height - rows[1].info.get("descent", 0)))
     w = max(r.width for r in rows)
     # the gap starts at the baseline: a "p" hangs into it and does not push the next row down
     descents = [r.info.get("descent", 0) for r in rows]
@@ -628,10 +637,12 @@ def render_footer(footer, base_band, theme=THEME_DARK_TEXT):
         exp_img = T(exp_txt, fs, strong, bold) if "exposure" in fields and exp_txt else None
         date_img = T(date_txt, round(fs * 0.95), weak) if "date" in fields and date_txt else None
         text_gap = round(fs * 0.5)
-        names_l = _stack(name_lines, text_gap, "left")                          # two lines at most
-        second = _row([date_img, custom_img], round(fs * 0.9), False)           # date and your own text share a line
-        params_r = _stack([exp_img, second], text_gap, "right")
-        params_l = _stack([exp_img, second], text_gap, "left")
+        # date and your own text share a line; two lines at most
+        param_lines = [exp_img, _row([date_img, custom_img], round(fs * 0.9), False)]
+        second = _second_row(name_lines, param_lines)
+        names_l = _stack(name_lines, text_gap, "left", second)
+        params_r = _stack(param_lines, text_gap, "right", second)
+        params_l = _stack(param_lines, text_gap, "left", second)
         center = None
         if mirror:                                      # parameters on the left, logo | camera block on the right
             left = params_l
@@ -676,9 +687,12 @@ def render_footer(footer, base_band, theme=THEME_DARK_TEXT):
             divided = ln.get("sep") == "divider"
             return _row(imgs, gap if divided else round(fs * 0.9), divided, weak)
 
+        lines = {n: [style_line(ln) for ln in style[n]["lines"]] for n in ("left", "center", "right")}
+        second = _second_row(*lines.values())
+
         def build_block(name):
             blk = style[name]
-            stack = _stack([style_line(ln) for ln in blk["lines"]], round(fs * 0.5), blk["align"])
+            stack = _stack(lines[name], round(fs * 0.5), blk["align"], second)
             has_logo_item = any("logo" in ln["items"] for ln in blk["lines"])   # an own logo element wins
             if blk.get("logo") == "left" and not has_logo_item:   # the brand logo beside the block's lines
                 lg = logo_img()
@@ -712,8 +726,9 @@ def render_footer(footer, base_band, theme=THEME_DARK_TEXT):
         parts = [_stack([_row([cam_row, lens], gap, cdiv, weak), _row([exp, date, custom_img], gap, cdiv, weak)],
                         round(fs * 0.5), "center")]
     else:  # split
-        parts = [_stack([cam_row, lens], round(fs * 0.5), "left"),
-                 _stack([exp, _row([date, custom_img], round(fs * 0.9), False)], round(fs * 0.5), "right")]
+        names, params = [cam_row, lens], [exp, _row([date, custom_img], round(fs * 0.9), False)]
+        second = _second_row(names, params)
+        parts = [_stack(names, round(fs * 0.5), "left", second), _stack(params, round(fs * 0.5), "right", second)]
     parts = [p for p in parts if p is not None]
     return parts or None
 

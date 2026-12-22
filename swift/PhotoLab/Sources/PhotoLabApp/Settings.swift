@@ -141,6 +141,8 @@ struct Settings: Equatable {
 
     func fingerprintSource(lut: CubeLUT?) -> [String: Any] {
         var d = footerOn ? footerOptions : [:]
+        // raised when the footer's layout changes: outputs made before that are not "the same" any more
+        if footerOn { d["footer_rev"] = 2 }
         d["ratio"] = ratio; d["thickness"] = thickness; d["style"] = styleCode; d["corner"] = cornerPerMille
         // only when a look is used, so outputs made without one keep matching earlier versions
         // non-default output size / quality only, for the same reason

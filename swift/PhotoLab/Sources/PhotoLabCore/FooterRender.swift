@@ -139,10 +139,11 @@ struct FooterRenderer {
     }
 
     /// Rows one above the other (two at most), aligned left / centre / right. The gap starts at the baseline, so a
-    /// "p" hangs into it and does not push the next row down.
-    func stack(_ rows: [Piece?], gap: Int, align: String) -> Piece? {
+    /// "p" hangs into it and does not push the next row down. `second` (see `secondRow`) keeps first rows level too.
+    func stack(_ rows: [Piece?], gap: Int, align: String, second: Int = 0) -> Piece? {
         let r = Array(rows.compactMap { $0 }.prefix(2))
         guard !r.isEmpty else { return nil }
+        let gap = r.count == 2 ? gap + max(0, second - (r[1].height - r[1].descent)) : gap
         let w = r.map(\.width).max()!
         let h = r.map { $0.height - $0.descent }.reduce(0, +) + gap * (r.count - 1) + r.last!.descent
         guard let c = context(w, h) else { return nil }
@@ -156,6 +157,12 @@ struct FooterRenderer {
         piece?.descent = r.last!.descent
         piece?.lines = r.map(\.lines).reduce(0, +)
         return piece
+    }
+
+    /// The tallest second row (above its baseline) of blocks that stand side by side. With it, all of them get the
+    /// same line spacing, also when only one has a logo or Chinese text (taller than digits) there.
+    func secondRow(_ blocks: [[Piece?]]) -> Int {
+        blocks.map { $0.compactMap { $0 } }.filter { $0.count > 1 }.map { $0[1].height - $0[1].descent }.max() ?? 0
     }
 
     // MARK: logos
@@ -383,10 +390,11 @@ struct FooterRenderer {
             let expImg = (fields.contains("exposure") && !expTxt.isEmpty) ? T(expTxt, fs, strong, bold) : nil
             let dateImg = (fields.contains("date") && !dateTxt.isEmpty) ? T(dateTxt, r(Double(fs) * 0.95), weak) : nil
             let textGap = r(Double(fs) * 0.5)
-            let namesL = stack(nameLines, gap: textGap, align: "left")
-            let second = row([dateImg, customImg], gap: r(Double(fs) * 0.9), divider: false)
-            let paramsR = stack([expImg, second], gap: textGap, align: "right")
-            let paramsL = stack([expImg, second], gap: textGap, align: "left")
+            let paramLines = [expImg, row([dateImg, customImg], gap: r(Double(fs) * 0.9), divider: false)]
+            let second = secondRow([nameLines, paramLines])
+            let namesL = stack(nameLines, gap: textGap, align: "left", second: second)
+            let paramsR = stack(paramLines, gap: textGap, align: "right", second: second)
+            let paramsL = stack(paramLines, gap: textGap, align: "left", second: second)
             var divider = spec.divider
             var left: Piece?, right: Piece?, centre: Piece?
             if mirror {
@@ -434,9 +442,13 @@ struct FooterRenderer {
                 let divided = ln.sep == "divider"
                 return row(imgs, gap: divided ? gap : r(Double(fs) * 0.9), divider: divided, color: weak)
             }
+            let lines = Dictionary(uniqueKeysWithValues: ["left", "center", "right"].map {
+                ($0, style.block($0).lines.map(styleLine))
+            })
+            let second = secondRow(Array(lines.values))
             func buildBlock(_ name: String) -> Piece? {
                 let blk = style.block(name)
-                let st = stack(blk.lines.map(styleLine), gap: r(Double(fs) * 0.5), align: blk.align)
+                let st = stack(lines[name] ?? [], gap: r(Double(fs) * 0.5), align: blk.align, second: second)
                 // a logo element in the block's own lines replaces the "logo left of the block" flag
                 let hasLogoItem = blk.lines.contains { $0.items.contains("logo") }
                 if blk.logo == "left", !hasLogoItem, let lg = logoImg() {
@@ -477,9 +489,11 @@ struct FooterRenderer {
                             row([expP, dateP, customImg], gap: gap, divider: cdiv, color: weak)],
                            gap: r(Double(fs) * 0.5), align: "center")]
         } else {
-            parts = [stack([camRow, lensP], gap: r(Double(fs) * 0.5), align: "left"),
-                     stack([expP, row([dateP, customImg], gap: r(Double(fs) * 0.9), divider: false)],
-                           gap: r(Double(fs) * 0.5), align: "right")]
+            let names = [camRow, lensP]
+            let params = [expP, row([dateP, customImg], gap: r(Double(fs) * 0.9), divider: false)]
+            let second = secondRow([names, params])
+            parts = [stack(names, gap: r(Double(fs) * 0.5), align: "left", second: second),
+                     stack(params, gap: r(Double(fs) * 0.5), align: "right", second: second)]
         }
         parts = parts.filter { $0 != nil }
         return parts.isEmpty ? nil : parts

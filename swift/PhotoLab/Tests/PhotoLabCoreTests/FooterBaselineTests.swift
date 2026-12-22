@@ -31,6 +31,23 @@ final class FooterBaselineTests: XCTestCase {
         }
     }
 
+    /// The first rows are level too when only one block has something taller than digits in its second row.
+    func testFirstRowsShareABaselineToo() throws {
+        func text(_ s: String) -> Piece? { renderer.text(s, size: 60, color: (0, 0, 0)) }
+        let first = try XCTUnwrap(text("H"))
+        let withLogo = renderer.row([renderer.spacer(80, 120), text("H")], gap: 5, divider: false)
+        for tall in [text("範例"), withLogo] {
+            let blocks = [[first, text("H")], [first, tall]]
+            let second = renderer.secondRow(blocks)
+            let pieces = blocks.map { renderer.stack($0, gap: 30, align: "left", second: second) }
+            let y = Renderer.tops(pieces, mid: 500)
+            // the first row is the top of each piece, so equal tops mean equal first baselines
+            XCTAssertEqual(y[0], y[1])
+            XCTAssertEqual(y[0] + pieces[0]!.height - pieces[0]!.descent, y[1] + pieces[1]!.height - pieces[1]!.descent)
+        }
+        XCTAssertEqual(renderer.secondRow([[first, nil], [nil, first]]), 0)      // one-line blocks do not count
+    }
+
     func testTextWithoutInkOrBelowTheBaselineDoesNotCrash() {
         for s in [" ", "\u{2800}", "\u{200B}", "_", "'"] {
             let p = renderer.text(s, size: 60, color: (0, 0, 0))
