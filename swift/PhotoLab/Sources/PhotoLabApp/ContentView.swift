@@ -303,7 +303,7 @@ struct ContentView: View {
     private var lutPanel: some View {
         VStack(spacing: Paper.gap) {
             lutCurrentCard
-            if model.lutInstalled.isEmpty || model.lutDownload != nil { lutDownloadCard }
+            if model.lutInstalled.count < LUTPack.files.count || model.lutDownload != nil { lutDownloadCard }
             PaperCard(title: lutCategoryTitle, symbol: "camera.filters") {
                 if let id = lutCategory {
                     Button { if lutSub != nil { lutSub = nil } else { lutCategory = nil } } label: {
@@ -327,12 +327,11 @@ struct ContentView: View {
             .task(id: "\(swatchNames)|\(model.selected?.path ?? "")|\(model.photos.first { $0.url == model.selected }?.thumb != nil)") {
                 await model.makeSwatches(swatchNames)
             }
-            if !model.lutInstalled.isEmpty {
+            if model.lutInstalled.count == LUTPack.files.count, model.lutDownload == nil {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(LUTPack.credit).font(.system(size: 11)).foregroundStyle(Paper.muted)
-                    Button("重新下載底片 LUT") { model.downloadLUTPack() }
+                    Button("重新下載底片 LUT") { model.downloadLUTPack(all: true) }
                         .buttonStyle(.plain).font(.system(size: 11)).underline().foregroundStyle(Paper.muted)
-                        .disabled(model.lutDownload != nil)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
             }
@@ -353,16 +352,16 @@ struct ContentView: View {
             ForEach(subs) { c in
                 let n = LUTPack.films(in: c, installed: model.lutInstalled).count
                 lutRow(c.title, detail: "\(n) 款", on: c.contains(String(model.settings.lutName.dropFirst(LUTPack.root.count + 1))),
-                       swatch: cover(c).flatMap { model.lutSwatches[$0] }) {
+                       swatch: cover(c).flatMap { model.lutSwatches[$0] }, opens: true) {
                     lutSub = c.id
                 }
             }
         }
     }
 
-    /// The look shown as a group's preview: its first film's standard variant.
+    /// The look shown as a group's preview.
     private func cover(_ c: LUTPack.Category) -> String? {
-        LUTPack.films(in: c, installed: model.lutInstalled).first.map { standard($0).name }
+        LUTPack.cover(of: c, installed: model.lutInstalled).map { standard($0).name }
     }
 
     /// Looks whose previews the card on screen needs.
@@ -406,8 +405,12 @@ struct ContentView: View {
 
     private var lutDownloadCard: some View {
         PaperCard(title: "免費底片 LUT", symbol: "arrow.down.circle") {
-            Text("約 280 個底片模擬（負片、正片、黑白、拍立得、Fuji 機身），約 37 MB。按下才會連網下載，每個檔案都會核對內容。")
-                .font(.system(size: 12)).foregroundStyle(Paper.muted).fixedSize(horizontal: false, vertical: true)
+            let have = model.lutInstalled.count, all = LUTPack.files.count
+            if model.lutDownload == nil {
+                Text(have > 0 ? "已有 \(have) 個，還缺 \(all - have) 個。繼續下載只會抓缺少的檔案。"
+                     : "約 280 個底片模擬（負片、正片、黑白、拍立得、Fuji 機身），約 37 MB。按下才會連網下載，每個檔案都會核對內容。")
+                    .font(.system(size: 12)).foregroundStyle(Paper.muted).fixedSize(horizontal: false, vertical: true)
+            }
             if let p = model.lutDownload {
                 ProgressView(value: p).tint(Paper.ink)
                 HStack {
@@ -417,7 +420,7 @@ struct ContentView: View {
                         .accessibilityLabel("取消下載底片 LUT")
                 }
             } else {
-                Button("下載底片 LUT") { model.downloadLUTPack() }.buttonStyle(PaperButtonStyle(filled: true))
+                Button(have > 0 ? "繼續下載" : "下載底片 LUT") { model.downloadLUTPack() }.buttonStyle(PaperButtonStyle(filled: true))
             }
             Text(LUTPack.credit).font(.system(size: 11)).foregroundStyle(Paper.muted)
         }
@@ -429,14 +432,14 @@ struct ContentView: View {
             ForEach(lutGroups) { c in
                 let n = LUTPack.films(in: c, installed: model.lutInstalled).count
                 lutRow(c.title, detail: n == 0 ? "未下載" : "\(n) 款", on: lutCategory(of: model.settings.lutName) == c.id,
-                       swatch: cover(c).flatMap { model.lutSwatches[$0] }) {
+                       swatch: cover(c).flatMap { model.lutSwatches[$0] }, opens: true) {
                     lutCategory = c.id; lutSub = nil
                 }
                 .disabled(n == 0)
             }
             lutRow("我的 LUT", detail: model.lutNames.isEmpty ? "加入 .cube" : "\(model.lutNames.count) 個",
                    on: !model.settings.lutName.isEmpty && lutCategory(of: model.settings.lutName) == nil,
-                   swatch: model.lutNames.first.flatMap { model.lutSwatches[$0] }) {
+                   swatch: model.lutNames.first.flatMap { model.lutSwatches[$0] }, opens: true) {
                 lutCategory = "mine"
             }
         }
@@ -487,19 +490,22 @@ struct ContentView: View {
         }
     }
 
-    private func lutRow(_ title: String, detail: String, on: Bool, swatch: NSImage? = nil,
+    private func lutRow(_ title: String, detail: String, on: Bool, swatch: NSImage? = nil, opens: Bool = false,
                         action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: on ? "largecircle.fill.circle" : "circle").font(.system(size: 11))
-                    .foregroundStyle(on ? Paper.ink : Paper.muted)
+                if !opens {
+                    Image(systemName: on ? "largecircle.fill.circle" : "circle").font(.system(size: 11))
+                        .foregroundStyle(on ? Paper.ink : Paper.muted)
+                }
                 if let swatch {
                     Image(nsImage: swatch).resizable().aspectRatio(contentMode: .fill)
                         .frame(width: 44, height: 30).clipShape(RoundedRectangle(cornerRadius: 4))
                 }
-                Text(title).lineLimit(1)
+                Text(title).fontWeight(on ? .semibold : .regular).lineLimit(1)
                 Spacer()
                 Text(detail).font(.system(size: 12)).foregroundStyle(Paper.muted)
+                if opens { Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Paper.muted) }
             }
             .padding(.horizontal, 10).frame(height: swatch == nil ? 30 : 40)
             .contentShape(Rectangle())
@@ -507,6 +513,7 @@ struct ContentView: View {
             .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink.opacity(0.2), lineWidth: 0.5))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     /// The pack category a stored name belongs to; nil for an imported file or none.
@@ -669,7 +676,21 @@ struct ContentView: View {
                     .onTapGesture(count: 2) { model.zoom = model.zoom > 1.01 ? 1 : 2.5 }
                     .clipShape(RoundedRectangle(cornerRadius: Paper.radius))
                 } else {
-                    Text(model.previewNote).foregroundStyle(Paper.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    let empty = model.photos.isEmpty && model.previewNote != AppModel.loadingNote
+                    VStack(spacing: 14) {
+                        if empty {
+                            Image(systemName: "photo.on.rectangle.angled").font(.system(size: 40)).accessibilityHidden(true)
+                        }
+                        Text(model.previewNote).multilineTextAlignment(.center)
+                        if empty {
+                            HStack(spacing: Paper.inner) {
+                                Button("加入資料夾…") { model.chooseFolder() }.buttonStyle(PaperButtonStyle(filled: true)).help("⌘O")
+                                Button("匯入照片…") { model.choosePhotos() }.buttonStyle(PaperButtonStyle()).help("⇧⌘O")
+                            }
+                            .disabled(model.busy)
+                        }
+                    }
+                    .foregroundStyle(Paper.muted).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .onAppear { updateTarget(geo.size) }
@@ -708,6 +729,7 @@ struct ContentView: View {
         HStack(spacing: 8) {
             Button { model.zoom = max(1, model.zoom / 1.25) } label: { Image(systemName: "minus") }
                 .buttonStyle(PaperButtonStyle(compact: true)).accessibilityLabel("縮小").help("縮小（⌘−）")
+                .disabled(model.zoom <= 1)
             PaperSlider(value: Binding(get: { log2(model.zoom) },
                                        set: { model.zoom = min(6, max(1, pow(2, $0))) }),
                         range: 0...log2(6), step: 0.25, label: "縮放",
@@ -715,8 +737,10 @@ struct ContentView: View {
                 .frame(width: 90)
             Button { model.zoom = min(6, model.zoom * 1.25) } label: { Image(systemName: "plus") }
                 .buttonStyle(PaperButtonStyle(compact: true)).accessibilityLabel("放大").help("放大（⌘＋）")
+                .disabled(model.zoom >= 6)
             Text("\(Int((model.zoom * 100).rounded()))%").font(.system(size: 12)).monospacedDigit().frame(width: 44)
             Button("適合視窗") { model.zoom = 1 }.buttonStyle(PaperButtonStyle(compact: true)).help("適合視窗（⌘0）")
+                .disabled(model.zoom <= 1)
         }
     }
 

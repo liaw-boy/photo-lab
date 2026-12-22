@@ -51,16 +51,28 @@ struct PaperButtonStyle: ButtonStyle {
     var compact = false
     var destructive = false
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 13, weight: filled ? .bold : .regular))
-            .foregroundStyle(destructive ? Color.red : filled ? Paper.onInk : Paper.ink)
-            .padding(.horizontal, 12)
-            .frame(height: compact ? Paper.compactHeight : Paper.controlHeight)
-            .background(filled ? Paper.ink : (configuration.isPressed ? Paper.fill : Paper.surface),
-                        in: RoundedRectangle(cornerRadius: Paper.controlRadius))
-            .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink, lineWidth: Paper.thin))
-            .opacity(configuration.isPressed ? 0.85 : 1)
+    func makeBody(configuration: Configuration) -> some View { Face(style: self, configuration: configuration) }
+
+    /// A view of its own because hover and enabled state need one.
+    private struct Face: View {
+        let style: PaperButtonStyle
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var enabled
+        @State private var hover = false
+
+        var body: some View {
+            let lit = enabled && (hover || configuration.isPressed)
+            configuration.label
+                .font(.system(size: 13, weight: style.filled ? .bold : .regular))
+                .foregroundStyle(style.destructive ? Color.red : style.filled ? Paper.onInk : Paper.ink)
+                .padding(.horizontal, 12)
+                .frame(height: style.compact ? Paper.compactHeight : Paper.controlHeight)
+                .background(style.filled ? Paper.ink.opacity(lit ? 0.8 : 1) : (lit ? Paper.fill : Paper.surface),
+                            in: RoundedRectangle(cornerRadius: Paper.controlRadius))
+                .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink, lineWidth: Paper.thin))
+                .opacity(!enabled ? 0.4 : configuration.isPressed ? 0.85 : 1)
+                .onHover { hover = $0 }
+        }
     }
 }
 

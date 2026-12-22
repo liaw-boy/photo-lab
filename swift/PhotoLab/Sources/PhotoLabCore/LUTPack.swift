@@ -54,6 +54,11 @@ public enum LUTPack {
     /// Stored name of a pack file ("bw/x.cube" -> "film/bw/x.cube").
     public static func name(of path: String) -> String { root + "/" + path }
 
+    /// Pack files that are not installed yet (a cancelled or partly failed download goes on with these).
+    public static func missing(installed: Set<String>) -> [(path: String, sha256: String)] {
+        files.filter { !installed.contains(name(of: $0.path)) }
+    }
+
     public static func remoteURL(_ path: String) -> URL {
         URL(string: "https://raw.githubusercontent.com/YahiaAngelo/Film-Luts/\(commit)/luts/\(path)")!
     }
@@ -97,6 +102,19 @@ public enum LUTPack {
         }
         // by maker the folders interleave: alphabetical keeps a stock's versions together
         return category.brands == nil ? films : films.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    /// Black and white stocks filed outside "bw/" (found by reading the pack's tables: grey output only).
+    static let greyStocks = ["fuji_xtrans_iii_acros", "fuji_xtrans_iii_mono", "fuji_fp-3000b", "fuji_neopan_1600",
+                             "ilford_", "kodak_tmax_3200", "kodak_tri-x_400", "polaroid_665", "polaroid_px-100uv+"]
+
+    /// The film shown as a group's preview: the first colour one, or the first when the group is all black and white.
+    public static func cover(of c: Category, installed: Set<String>) -> Film? {
+        let all = films(in: c, installed: installed)
+        return all.first { film in
+            let file = film.id.split(separator: "/").last ?? ""
+            return !film.id.hasPrefix("bw/") && !greyStocks.contains { file.hasPrefix($0) }
+        } ?? all.first
     }
 
     /// Second level: the category split by the other axis (a type by maker, a maker by type), installed groups only.

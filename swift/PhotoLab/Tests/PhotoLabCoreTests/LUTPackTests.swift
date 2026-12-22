@@ -74,6 +74,23 @@ final class LUTPackTests: XCTestCase {
         }
         XCTAssertEqual(LUTPack.subgroups(of: LUTPack.brands[0], installed: all).map(\.title), ["負片", "正片", "黑白"])
     }
+
+    func testCoverPrefersColour() {
+        let all = Set(LUTPack.files.map { LUTPack.name(of: $0.path) })
+        func cover(_ title: String) -> String? {
+            LUTPack.brands.first { $0.title == title }.flatMap { LUTPack.cover(of: $0, installed: all) }?.id
+        }
+        XCTAssertEqual(cover("Fujifilm"), "fujixtransiii/fuji_xtrans_iii_astia")
+        XCTAssertEqual(cover("Polaroid"), "colorslide/polaroid_669")
+        XCTAssertTrue(cover("Ilford")?.contains("ilford") ?? false)     // all black and white: still has a preview
+    }
+
+    func testMissingIsWhatIsNotInstalled() {
+        let names = LUTPack.files.map { LUTPack.name(of: $0.path) }
+        XCTAssertEqual(LUTPack.missing(installed: []).count, names.count)
+        XCTAssertEqual(LUTPack.missing(installed: Set(names.dropFirst(2))).map(\.path), LUTPack.files.prefix(2).map(\.path))
+        XCTAssertTrue(LUTPack.missing(installed: Set(names)).isEmpty)
+    }
 }
 
 import CryptoKit

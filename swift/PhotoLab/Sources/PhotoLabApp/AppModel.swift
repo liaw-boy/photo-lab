@@ -181,7 +181,9 @@ final class AppModel {
     private(set) var sourceKey = Data()
     private let sourceIDs = SourceIDCache()
     var preview: NSImage?
-    var previewNote = "還沒有照片：把資料夾或照片拖進這個視窗，或從左邊「來源與輸出」加入"
+    private static let emptyNote = "還沒有照片：把資料夾或照片拖進這個視窗，或用下面的按鈕加入"
+    static let loadingNote = "載入中…"
+    var previewNote = AppModel.loadingNote
     var status = "待機中"
     var exporting = false
     var progress = 0.0
@@ -416,16 +418,23 @@ final class AppModel {
     }
 
     private func show(_ urls: [URL], total: Int) {
+        let wasEmpty = photos.isEmpty
         photos = urls.map { u in
             var item = PhotoItem(url: u)
             item.checked = checkedState[u] ?? true
             return item
         }
-        status = photos.isEmpty ? "這裡沒有可用的照片"
+        let noSource = folders.isEmpty && imported.isEmpty
+        status = photos.isEmpty ? (noSource ? "" : "這裡沒有可用的照片")
             : total > photos.count ? "共 \(total) 張，只載入前 \(photos.count) 張（上限）；請改選單一資料夾"
             : ""
         if selected == nil || !photos.contains(where: { $0.url == selected }) { selected = photos.first?.url }
-        if photos.isEmpty { preview = nil; previewSource = nil; previewNote = "這裡沒有 JPEG / PNG / TIFF / HEIC 照片" }
+        if photos.isEmpty {
+            preview = nil; previewSource = nil
+            previewNote = noSource ? Self.emptyNote : "這裡沒有 JPEG / PNG / TIFF / HEIC 照片"
+        } else if wasEmpty {
+            previewNote = Self.loadingNote
+        }
         loadThumbs()
     }
 
@@ -636,12 +645,15 @@ final class AppModel {
         for (n, img) in made { lutSwatches[n] = img }
     }
 
-    /// Downloads the pinned film pack (only when asked). A file is written only when its bytes match the
-    /// recorded SHA-256 and parse; files already there stay as they are when anything fails.
-    func downloadLUTPack() {
+    /// Downloads the pinned film pack (only when asked): the missing files, or every file again with `all`.
+    /// A file is written only when its bytes match the recorded SHA-256 and parse; files already there stay as they
+    /// are when anything fails.
+    func downloadLUTPack(all: Bool = false) {
         guard lutDownload == nil else { return }
+        refreshLUTs()
+        let files = all ? LUTPack.files : LUTPack.missing(installed: lutInstalled), dir = LUTStore.dir
+        guard !files.isEmpty else { return }
         lutDownload = 0
-        let files = LUTPack.files, dir = LUTStore.dir
         lutDownloadTask = Task {
             let config = URLSessionConfiguration.ephemeral
             config.timeoutIntervalForRequest = 30
@@ -682,7 +694,7 @@ final class AppModel {
             // a cancel after the last file was saved is a finished download
             status = Task.isCancelled && done - failed < files.count ? "已取消下載底片 LUT（已下載的 \(done - failed) 個會保留）"
                 : failed == 0 ? "已下載 \(files.count) 個底片 LUT"
-                : "底片 LUT 有 \(failed) 個下載失敗（請檢查網路後按「重新下載」）"
+                : "底片 LUT 有 \(failed) 個下載失敗（請檢查網路後再試一次）"
         }
     }
 
