@@ -9,7 +9,8 @@ public enum Renderer {
     static let padDivisor = 200.0
     static let maxPixels = 150_000_000
     static let acceptedTypes: Set<String> = ["public.jpeg", "public.png", "public.tiff", "public.heic", "public.heif"]
-    static let ciContext = CIContext(options: [.cacheIntermediates: false])
+    // CIContext is safe to share between threads; older SDKs (CI) do not mark it Sendable.
+    nonisolated(unsafe) static let ciContext = CIContext(options: [.cacheIntermediates: false])
 
     // MARK: loading
 
