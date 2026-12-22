@@ -48,7 +48,7 @@ SwiftPM package with three targets plus tests:
   - `JPEGEncoder` — own baseline encoder because ImageIO forces 4:2:0 chroma; this writes 4:4:4 with IJG quality scaling (matches Pillow's quality numbers).
   - `ExportPlan` + `OutputSignature` (`Signature.swift`) — decide output names and what to do with existing files.
   - `PhotoInfo` (EXIF, never GPS/serials), `Files` (discovery, `<name>_ig.jpg` naming), `FontLibrary`, `ThumbCache`.
-- **PhotoLabApp** (SwiftUI, Swift 5 language mode, depends on Sparkle 2.10.0) — `AppModel` is the central state/controller (photo list, preview scheduling, `export()` → `plan()` → `run()`); `Settings` mirrors the Python GUI's settings and maps them to `FooterSpec` option names; `Persistence` stores `settings.json`; `Updater` wraps Sparkle; `Paper.swift` holds shared UI pieces.
+- **PhotoLabApp** (SwiftUI, Swift 5 language mode, depends on Sparkle 2.11.0) — `AppModel` is the central state/controller (photo list, preview scheduling, `export()` → `plan()` → `run()`); `Settings` mirrors the Python GUI's settings and maps them to `FooterSpec` option names; `Persistence` stores `settings.json`; `Updater` wraps Sparkle; `Paper.swift` holds shared UI pieces.
 - **photolab-render** — dev CLI rendering one photo, used by `tools/compare_swift.py`.
 
 ### Export / existing-file rules (non-obvious, tested in `ExportNamingTests`, `SaveJPEGTests`)
