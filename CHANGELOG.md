@@ -3,6 +3,25 @@
 Version number lives in `VERSION` (single source; shown in the window title and the header).
 Scheme: `MAJOR.MINOR.PATCH` — while MAJOR is 0, MINOR = new feature / UI change, PATCH = bug fix.
 
+## 1.3.0
+- Film looks (底片風格): the photo is drawn through a LUT before the border, with a strength slider. The film pack
+  (Pat David's film LUTs, CC BY-SA 4.0) is downloaded from GitHub only when asked for; every file must match its
+  SHA-256. The download can be cancelled and resumed. Browse by 類型 or 品牌, with previews of the selected photo;
+  your own `.cube` files can be imported.
+- Hold 按住看原圖 (or `\`) to compare with the original.
+- Undo and redo for settings (⌘Z / ⇧⌘Z), arrow keys in the photo and film lists.
+- Simpler footer style editor: pick a line, click the elements it should show, and set size, colour, weight and
+  alignment in one place. Dragging still works.
+- HEIC / HEIF photos, and dropping folders or photos on the window.
+- Export width (full size, 2160, 1440, 1080) and JPEG quality (100, 95, 90, 85). Optionally keep the capture details
+  (EXIF) in the output; location, serial numbers and owner names are never copied.
+- New look with its own controls, dark mode, a foldable export card, clearer disabled and busy states, new app icon.
+- Footer text shares one baseline: a word like "Taipei" no longer sits higher than the date next to it, and the left
+  and right blocks are level. Outputs with a footer made before 1.3 therefore count as "different settings".
+- ISO is also read from cameras that only record the recommended exposure index; iPhone lenses are shown as their
+  35 mm equivalent and aperture.
+- Sparkle 2.11.0 (security fixes in the updater).
+
 ## 1.2.0 — 2026-10-18
 - Outputs know their source: each one carries a source ID in its JPEG comment, an HMAC (with a key made on this
   Mac and kept in the settings, so nothing can be read back from a shared picture) of what stays the same when a
