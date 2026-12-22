@@ -10,6 +10,8 @@ Scheme: `MAJOR.MINOR.PATCH` — while MAJOR is 0, MINOR = new feature / UI chang
   your own `.cube` files can be imported.
 - Hold 按住看原圖 (or `\`) to compare with the original.
 - Undo and redo for settings (⌘Z / ⇧⌘Z), arrow keys in the photo and film lists.
+- Simpler footer style editor: pick a line, click the elements it should show, and set size, colour, weight and
+  alignment in one place. Dragging still works.
 - HEIC / HEIF photos, and dropping folders or photos on the window.
 - Export width (full size, 2160, 1440, 1080) and JPEG quality (100, 95, 90, 85). Optionally keep the capture details
   (EXIF) in the output; location, serial numbers and owner names are never copied.
