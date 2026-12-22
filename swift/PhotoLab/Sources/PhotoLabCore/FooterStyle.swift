@@ -1,6 +1,6 @@
 import Foundation
 
-/// The user-designed footer: three blocks, each at most two lines of up to four items. Mirrors the style model of
+/// The user-designed footer: three blocks, each at most two lines of up to eight items. Mirrors the style model of
 /// the Python renderer, including `layout_to_style` and `sanitize_style`, so style files are shared.
 public struct StyleLine: Sendable, Equatable {
     public var items: [String]
@@ -37,12 +37,13 @@ public struct FooterStyle: Sendable, Equatable {
     }
 
     /// Plain JSON form (the keys of the Python style files), for saving and for `FooterSpec` options.
+    /// Empty lines exist only while editing: written out, they would change the fingerprint of an unchanged look.
     public var json: [String: Any] {
         func lineJSON(_ l: StyleLine) -> [String: Any] {
             ["items": l.items, "bold": l.bold, "size": l.size, "color": l.color, "sep": l.sep]
         }
         func blockJSON(_ b: StyleBlock) -> [String: Any] {
-            ["align": b.align, "lines": b.lines.map(lineJSON), "logo": b.logo, "logo_rule": b.logoRule]
+            ["align": b.align, "lines": b.lines.filter { !$0.items.isEmpty }.map(lineJSON), "logo": b.logo, "logo_rule": b.logoRule]
         }
         return ["left": blockJSON(left), "center": blockJSON(center), "right": blockJSON(right), "divider": divider]
     }
@@ -52,6 +53,7 @@ public struct FooterStyle: Sendable, Equatable {
     static let tokens: Set<String> = ["model", "model_auto", "brand_model", "brand", "lens", "focal", "aperture",
                                       "shutter", "iso", "exposure", "date", "custom", "logo"]
     public static let maxLines = 2, maxItems = 8
+    public static let sizeRange = 50...200       // percent
 
     /// The default look (経典三欄).
     public static var `default`: FooterStyle { FooterStyle.fromLayout("classic3", LayoutOptions()) }
@@ -146,7 +148,7 @@ public struct FooterStyle: Sendable, Equatable {
                 if let c = ln["color"] as? String, ["strong", "normal", "weak"].contains(c) || Color.hex(c) != nil {
                     col = c
                 }
-                let size = Int(Clamp.value(ln["size"], 50, 200, 100))
+                let size = Int(Clamp.value(ln["size"], Double(sizeRange.lowerBound), Double(sizeRange.upperBound), 100))
                 b.lines.append(StyleLine(items: Array(items), bold: (ln["bold"] as? Bool) == true, size: size,
                                          color: col, sep: (ln["sep"] as? String) == "divider" ? "divider" : "gap"))
             }

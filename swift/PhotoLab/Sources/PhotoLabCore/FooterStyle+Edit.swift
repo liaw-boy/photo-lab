@@ -44,6 +44,54 @@ extension FooterStyle {
         return true
     }
 
+    /// Makes sure the block has line `line`, adding empty ones. A new second line starts in the smaller, lighter look
+    /// the built-in styles give it.
+    public mutating func padLines(_ name: String, to line: Int) -> Bool {
+        guard FooterStyle.blockNames.contains(name), (0..<FooterStyle.maxLines).contains(line) else { return false }
+        var b = block(name)
+        while b.lines.count <= line {
+            b.lines.append(b.lines.isEmpty ? StyleLine(items: []) : StyleLine(items: [], size: 95, color: "weak"))
+        }
+        setBlock(name, b)
+        return true
+    }
+
+    /// Shows an element at the end of a line, or takes it out when the line has it already.
+    public mutating func toggleItem(_ token: String, block name: String, line: Int) -> Bool {
+        var copy = self
+        guard copy.padLines(name, to: line) else { return false }
+        var b = copy.block(name)
+        if b.lines[line].items.contains(token) {
+            b.lines[line].items.removeAll { $0 == token }       // dragging can put one in twice
+            copy.setBlock(name, b)
+        } else {
+            guard copy.insertItem(token, block: name, line: line, before: nil) else { return false }
+        }
+        self = copy
+        return true
+    }
+
+    /// Swaps the two lines of a block, each with its own size, colour and weight.
+    public mutating func swapLines(_ name: String) -> Bool {
+        guard FooterStyle.blockNames.contains(name), block(name).lines.count == 2 else { return false }
+        var b = block(name)
+        b.lines.swapAt(0, 1)
+        setBlock(name, b)
+        return true
+    }
+
+    /// Makes a line larger or smaller by `step` percent points, within what the renderer accepts.
+    public mutating func resizeLine(_ name: String, line: Int, by step: Int) -> Bool {
+        guard step != 0, hasLine(name, line) else { return false }
+        var b = block(name)
+        let old = b.lines[line].size
+        let size = min(max(old + step, FooterStyle.sizeRange.lowerBound), FooterStyle.sizeRange.upperBound)
+        guard size != old else { return false }
+        b.lines[line].size = size
+        setBlock(name, b)
+        return true
+    }
+
     public mutating func removeItem(block: String, line: Int, index: Int) -> Bool {
         guard hasLine(block, line), self.block(block).lines[line].items.indices.contains(index) else { return false }
         var b = self.block(block)

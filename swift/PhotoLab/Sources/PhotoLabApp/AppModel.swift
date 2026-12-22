@@ -799,7 +799,7 @@ final class AppModel {
         panel.nameFieldStringValue = "我的樣式.igstyle.json"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let payload: [String: Any] = ["format": "ig-border-style", "version": 1, "name": "",
-                                      "style": settings.style.json, "settings": [String: Any]()]
+                                      "style": effectiveStyle.json, "settings": [String: Any]()]
         if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: url, options: .atomic)
         }

@@ -151,7 +151,7 @@ struct ContentView: View {
         case "logo": return "只放 logo"
         case "custom":
             let hero = FooterStyle.sanitize(Presets.heroStyle)
-            return model.settings.style == hero ? "logo 機型" : nil
+            return FooterStyle.sanitize(model.settings.style.json) == hero ? "logo 機型" : nil
         default: return nil
         }
     }

@@ -80,4 +80,66 @@ final class FooterStyleEditTests: XCTestCase {
         XCTAssertEqual(s.block("right").align, "right")
         XCTAssertFalse(s.swapBlocks("left", "left"))
     }
+
+    // click to show or hide, line order and size
+
+    func testToggleShowsThenHidesAnElement() {
+        var s = style()
+        let before = s
+        XCTAssertTrue(s.toggleItem("custom", block: "left", line: 1))
+        XCTAssertEqual(items(s, "left", 1), ["date", "custom"])
+        XCTAssertTrue(s.toggleItem("custom", block: "left", line: 1))
+        XCTAssertEqual(s, before)
+    }
+    func testToggleInALineThatDoesNotExistYet() {
+        var s = style()
+        XCTAssertTrue(s.toggleItem("lens", block: "center", line: 1))
+        XCTAssertEqual(s.center.lines.map(\.items), [[], ["lens"]])
+        XCTAssertEqual(s.center.lines[1].color, "weak")
+        XCTAssertEqual(FooterStyle.sanitize(s.json).center.lines.map(\.items), [["lens"]])   // empty lines are not kept
+    }
+    func testEmptyLinesNeverReachTheSavedForm() {       // the export fingerprint is made from it
+        let before = style()
+        var s = before
+        XCTAssertTrue(s.toggleItem("lens", block: "center", line: 1))
+        XCTAssertTrue(s.toggleItem("lens", block: "center", line: 1))
+        XCTAssertNotEqual(s, before)
+        XCTAssertEqual(s.json as NSDictionary, before.json as NSDictionary)
+    }
+    func testToggleTakesOutDuplicates() {
+        var s = style()
+        s.left.lines[1].items = ["date", "lens", "date"]
+        XCTAssertTrue(s.toggleItem("date", block: "left", line: 1))
+        XCTAssertEqual(items(s, "left", 1), ["lens"])
+    }
+    func testToggleRefusesWhatDoesNotFit() {
+        var s = style()
+        s.right.lines[0].items = Array(repeating: "iso", count: FooterStyle.maxItems)
+        let before = s
+        XCTAssertFalse(s.toggleItem("date", block: "right", line: 0))
+        XCTAssertFalse(s.toggleItem("gps", block: "center", line: 0))
+        XCTAssertFalse(s.toggleItem("date", block: "top", line: 0))
+        XCTAssertFalse(s.toggleItem("date", block: "left", line: FooterStyle.maxLines))
+        XCTAssertEqual(s, before)
+    }
+    func testSwapLinesKeepsEachLinesLook() {
+        var s = style()
+        s.left.lines[1].size = 80
+        XCTAssertTrue(s.swapLines("left"))
+        XCTAssertEqual(items(s, "left", 0), ["date"])
+        XCTAssertEqual(s.left.lines.map(\.size), [80, 100])
+        XCTAssertFalse(s.swapLines("right"))
+        XCTAssertFalse(s.swapLines("center"))
+    }
+    func testLineSizeStaysInRange() {
+        var s = style()
+        XCTAssertTrue(s.resizeLine("left", line: 0, by: -5))
+        XCTAssertEqual(s.left.lines[0].size, 95)
+        s.left.lines[0].size = 198
+        XCTAssertTrue(s.resizeLine("left", line: 0, by: 5))
+        XCTAssertEqual(s.left.lines[0].size, 200)
+        XCTAssertFalse(s.resizeLine("left", line: 0, by: 5))
+        XCTAssertFalse(s.resizeLine("left", line: 7, by: 5))
+        XCTAssertEqual(FooterStyle.sanitize(s.json).left.lines[0].size, 200)
+    }
 }
