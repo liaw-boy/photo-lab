@@ -596,6 +596,7 @@ final class AppModel {
     var lutInstalled: Set<String> = []
     /// 0...1 while the film pack downloads.
     var lutDownload: Double?
+    private var lutDownloadTask: Task<Void, Never>?
 
     func refreshLUTs() {
         lutNames = LUTStore.names()
@@ -641,7 +642,7 @@ final class AppModel {
         guard lutDownload == nil else { return }
         lutDownload = 0
         let files = LUTPack.files, dir = LUTStore.dir
-        Task {
+        lutDownloadTask = Task {
             let config = URLSessionConfiguration.ephemeral
             config.timeoutIntervalForRequest = 30
             config.timeoutIntervalForResource = 120
@@ -650,7 +651,7 @@ final class AppModel {
             await withTaskGroup(of: Bool.self) { group in
                 var next = 0
                 func add() {
-                    guard next < files.count else { return }
+                    guard next < files.count, !Task.isCancelled else { return }
                     let f = files[next]; next += 1
                     group.addTask {
                         guard let dest = LUTLibrary.url(for: LUTPack.name(of: f.path), in: dir),
@@ -676,11 +677,17 @@ final class AppModel {
             }
             session.finishTasksAndInvalidate()
             lutDownload = nil
+            lutDownloadTask = nil
             refreshLUTs()
-            status = failed == 0 ? "已下載 \(files.count) 個底片 LUT"
+            // a cancel after the last file was saved is a finished download
+            status = Task.isCancelled && done - failed < files.count ? "已取消下載底片 LUT（已下載的 \(done - failed) 個會保留）"
+                : failed == 0 ? "已下載 \(files.count) 個底片 LUT"
                 : "底片 LUT 有 \(failed) 個下載失敗（請檢查網路後按「重新下載」）"
         }
     }
+
+    /// Stops the download; the task itself clears `lutDownload` once its running requests have ended.
+    func cancelLUTDownload() { lutDownloadTask?.cancel() }
 
     func openLUTFolder() {
         let dir = LUTStore.dir

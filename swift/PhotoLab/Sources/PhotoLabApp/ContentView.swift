@@ -410,7 +410,12 @@ struct ContentView: View {
                 .font(.system(size: 12)).foregroundStyle(Paper.muted).fixedSize(horizontal: false, vertical: true)
             if let p = model.lutDownload {
                 ProgressView(value: p).tint(Paper.ink)
-                Text("下載中 \(Int(p * 100))%").font(.system(size: 12)).monospacedDigit()
+                HStack {
+                    Text("下載中 \(Int(p * 100))%").font(.system(size: 12)).monospacedDigit()
+                    Spacer()
+                    Button("取消") { model.cancelLUTDownload() }.buttonStyle(PaperButtonStyle(compact: true))
+                        .accessibilityLabel("取消下載底片 LUT")
+                }
             } else {
                 Button("下載底片 LUT") { model.downloadLUTPack() }.buttonStyle(PaperButtonStyle(filled: true))
             }
