@@ -13,12 +13,12 @@ private let tokenSymbols: [String: String] = [
     "exposure": "slider.horizontal.3", "date": "calendar", "custom": "text.alignleft",
 ]
 
-private let sizeChoices: [(label: String, value: Int)] = [("小", 85), ("稍小", 95), ("中", 100), ("大", 125), ("特大", 150)]
 private let toneChoices: [(label: String, value: String)] = [("深墨", "strong"), ("中灰", "normal"), ("淺灰", "weak")]
 private let blockTitles = ["left": "左側區塊", "center": "中間區塊", "right": "右側區塊"]
 private let alignChoices: [(label: String, value: String)] = [("靠左", "left"), ("置中", "center"), ("靠右", "right")]
 
-/// Design the footer: three blocks, each at most two lines, each line up to four items.
+/// Design the footer: three blocks of two lines. Click a line, then click the elements it should show; one set of
+/// controls below applies to that line. Dragging works too, for the order and for moving between lines.
 struct StyleEditorView: View {
     @Bindable var model: AppModel
     @State private var selection: ChipID?
@@ -26,9 +26,10 @@ struct StyleEditorView: View {
 
     private struct StripKey: Equatable { let settings: Settings; let photo: URL? }
     struct ChipID: Equatable { let block: String; let line: Int; let index: Int }
+    private struct Slot: Equatable { var block: String; var line: Int }
     @State private var dropTarget: ChipID?
     @State private var trayTargeted = false
-    @State private var activeBlock = "center"   // the block being edited is drawn wider
+    @State private var slot = Slot(block: "left", line: 0)      // the line the panel below edits
     @State private var endTarget: String?       // "block:line" while a drag hovers the end of that line
 
     private var style: FooterStyle { model.effectiveStyle }
@@ -38,11 +39,11 @@ struct StyleEditorView: View {
             VStack(alignment: .leading, spacing: Paper.gap + 4) {
                 header
                 previewStrip
-                tray
-                WeightedRow(weights: Self.blockNames.map { $0 == activeBlock ? 2.2 : 1 }, spacing: Paper.gap + 4) {
+                HStack(alignment: .top, spacing: Paper.gap) {
                     ForEach(Self.blockNames, id: \.self) { name in blockCard(name) }
                 }
-                .animation(.spring(response: 0.32, dampingFraction: 0.86), value: activeBlock)
+                .fixedSize(horizontal: false, vertical: true)       // all three as tall as the tallest
+                panel
             }
             .padding(16)
         }
@@ -50,6 +51,8 @@ struct StyleEditorView: View {
         .toggleStyle(PaperCheckboxStyle())
         .frame(minWidth: 1020, minHeight: 600)
         .background(Paper.bg)
+        // the window would start with the custom text selected, where one stray key replaces it
+        .onAppear { DispatchQueue.main.async { NSApp.windows.first { $0.title == "樣式編輯器" }?.makeFirstResponder(nil) } }
         .task(id: StripKey(settings: model.settings, photo: model.selected)) {
             try? await Task.sleep(nanoseconds: 60_000_000)
             if Task.isCancelled { return }
@@ -62,7 +65,7 @@ struct StyleEditorView: View {
     private var header: some View {
         HStack(spacing: Paper.inner) {
             Text("資訊列樣式").font(.system(size: 18, weight: .bold))
-            Text("把下方的項目拖進區塊，改了立刻套用")
+            Text("先點一行，再點要顯示的項目")
                 .font(.system(size: 12)).foregroundStyle(Paper.muted)
             Spacer()
             PaperDropdown(entries: [.header("從現成樣式開始（會取代目前的設定）")]
@@ -88,29 +91,96 @@ struct StyleEditorView: View {
         ("date", "日期"), ("custom", "自訂文字"),
     ]
 
-    /// The elements to drag into a block; dropping a placed chip back here removes it.
-    private var tray: some View {
-        HStack(spacing: Paper.inner) {
-            Text("項目").foregroundStyle(Paper.muted)
-            ForEach(Self.trayTokens, id: \.token) { t in
-                HStack(spacing: 6) {
-                    Image(systemName: tokenSymbols[t.token] ?? "text.alignleft").font(.system(size: 11))
-                    Text(t.label)
+    private func line(_ s: Slot) -> StyleLine {
+        let lines = style.block(s.block).lines
+        return lines.indices.contains(s.line) ? lines[s.line] : StyleLine(items: [])
+    }
+
+    /// Everything about the chosen line: what it shows and how it looks. A placed chip dropped here is removed.
+    private var panel: some View {
+        let ln = line(slot)
+        return VStack(alignment: .leading, spacing: Paper.gap) {
+            Text("\(blockTitles[slot.block] ?? "") · 第 \(slot.line + 1) 行").font(.system(size: 14, weight: .bold))
+            FlowLayout(spacing: Paper.inner) {
+                ForEach(Self.trayTokens, id: \.token) { t in trayItem(t.token, t.label, on: ln.items.contains(t.token)) }
+                if ln.items.contains("custom") {
+                    PaperTextField(placeholder: "輸入自訂文字，例如地點", text: $model.settings.customText).frame(width: 220)
                 }
-                .padding(.horizontal, 10).frame(height: Paper.controlHeight)
-                .background(Paper.surface, in: RoundedRectangle(cornerRadius: Paper.controlRadius))
-                .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink, lineWidth: Paper.thin))
-                .draggable("photolab-token:\(t.token)")
             }
-            Spacer(minLength: 0)
-            Text("拖回這裡可移除").font(.system(size: 12)).foregroundStyle(Paper.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !ln.items.isEmpty { lineControls(ln) }
         }
-        .padding(.horizontal, Paper.pad).frame(height: 46)
+        .padding(Paper.pad)
         .background(Paper.fill.opacity(trayTargeted ? 1 : 0.6), in: RoundedRectangle(cornerRadius: Paper.radius))
         .dropDestination(for: String.self) { items, _ in
             guard let raw = items.first else { return false }
             return removeChip(raw)
         } isTargeted: { trayTargeted = $0 }
+    }
+
+    private func trayItem(_ token: String, _ label: String, on: Bool) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: on ? "checkmark" : tokenSymbols[token] ?? "text.alignleft").font(.system(size: 11)).frame(width: 14)
+            Text(label)
+        }
+        .foregroundStyle(on ? Paper.onInk : Paper.ink)
+        .padding(.horizontal, 10).frame(height: Paper.controlHeight)
+        .background(on ? Paper.ink : Paper.surface, in: RoundedRectangle(cornerRadius: Paper.controlRadius))
+        .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink, lineWidth: Paper.thin))
+        .modifier(PaperHover(active: !on))
+        .contentShape(Rectangle())
+        .onTapGesture { toggle(token) }
+        .focusable(interactions: .activate)         // Tab and space, when keyboard navigation is on
+        .onKeyPress(keys: [.space, .return]) { _ in toggle(token); return .handled }
+        .draggable("photolab-token:\(token)")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { toggle(token) }
+        .help(on ? "點一下從這一行拿掉" : "點一下加到這一行")
+    }
+
+    private func toggle(_ token: String) {
+        if !edit({ $0.toggleItem(token, block: slot.block, line: slot.line) }) { NSSound.beep() }      // the line is full
+    }
+
+    private func lineControls(_ ln: StyleLine) -> some View {
+        let (block, li) = (slot.block, slot.line)
+        let blk = style.block(block)
+        return FlowLayout(spacing: Paper.gap) {
+            HStack(spacing: 4) {
+                Text("字級")
+                sizeButton(block, li, ln, -5, "minus", "縮小")
+                Text("\(ln.size)%").monospacedDigit().frame(width: 40)
+                sizeButton(block, li, ln, 5, "plus", "放大")
+            }
+            .frame(height: Paper.controlHeight)
+            HStack(spacing: 6) {
+                Text("顏色")
+                PaperSegmented(options: toneChoices, selection: Binding(get: { ln.color },
+                    set: { v in model.editStyle { $0.modify(block) { $0.lines[li].color = v } } })).frame(width: 170)
+            }
+            .frame(height: Paper.controlHeight)
+            Toggle("粗體", isOn: Binding(get: { ln.bold },
+                set: { v in model.editStyle { $0.modify(block) { $0.lines[li].bold = v } } }))
+            .fixedSize().frame(height: Paper.controlHeight)
+            if ln.items.count > 1 {
+                Toggle("項目間加線", isOn: Binding(get: { ln.sep == "divider" },
+                    set: { v in model.editStyle { $0.modify(block) { $0.lines[li].sep = v ? "divider" : "gap" } } }))
+                .fixedSize().frame(height: Paper.controlHeight)
+            }
+            if blk.lines.count == 2, blk.lines.allSatisfy({ !$0.items.isEmpty }) {     // one line has nothing to align to
+                HStack(spacing: 6) {
+                    Text("兩行對齊")
+                    PaperSegmented(options: alignChoices, selection: Binding(get: { blk.align },
+                        set: { v in model.editStyle { $0.modify(block) { $0.align = v } } })).frame(width: 170)
+                }
+                .frame(height: Paper.controlHeight)
+                Button("兩行對調") { _ = edit { $0.swapLines(block) } }
+                    .buttonStyle(PaperButtonStyle(compact: true)).fixedSize().frame(height: Paper.controlHeight)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var previewStrip: some View {
@@ -132,14 +202,17 @@ struct StyleEditorView: View {
     private func blockCard(_ name: String) -> some View {
         let blk = style.block(name)
         return VStack(alignment: .leading, spacing: Paper.inner) {
-            HStack(spacing: 6) {     // the handle: drag it onto another block to swap the two
-                Image(systemName: "line.3.horizontal").font(.system(size: 11)).foregroundStyle(Paper.muted)
-                Text(blockTitles[name] ?? name).font(.system(size: 14, weight: .bold))
-                Spacer(minLength: 0)
+            HStack(spacing: 6) {
+                HStack(spacing: 6) {     // the handle: drag it onto another block to swap the two
+                    Image(systemName: "line.3.horizontal").font(.system(size: 11)).foregroundStyle(Paper.muted)
+                    Text(blockTitles[name] ?? name).font(.system(size: 14, weight: .bold)).fixedSize()
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+                .draggable("photolab-block:\(name)")
+                .help("拖到另一個區塊上，兩個區塊的內容會對調")
             }
-            .contentShape(Rectangle())
-            .draggable("photolab-block:\(name)")
-            .help("拖到另一個區塊上，兩個區塊的內容會對調")
+            .frame(height: 24)
 
             if blk.logo == "left" && !blk.lines.contains(where: { $0.items.contains("logo") }) {      // set by the built-in looks: the logo stands left of the whole text block
                 HStack(spacing: 6) {
@@ -149,106 +222,78 @@ struct StyleEditorView: View {
                         Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
                     }
                     .buttonStyle(.plain).foregroundStyle(Paper.muted).accessibilityLabel("移除 logo")
-                    .help("移除；要放回去，把「品牌 logo」拖進某一行")
+                    .help("移除；要放回去，點一行再點「品牌 logo」")
                 }
                 .padding(.horizontal, 10).frame(height: Paper.compactHeight)
                 .background(Paper.surface, in: RoundedRectangle(cornerRadius: Paper.controlRadius))
                 .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink, lineWidth: Paper.thin))
             }
-            ForEach(Array(blk.lines.enumerated()), id: \.offset) { i, ln in
-                lineEditor(name, i, ln)
-            }
-            if blk.lines.count < FooterStyle.maxLines {
-                Button { model.editStyle { $0.modify(name) { $0.lines.append(StyleLine(items: ["lens"])) } } } label: {
-                    Label("加一行", systemImage: "plus").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(PaperButtonStyle(compact: true))
-            }
-
+            ForEach(0..<FooterStyle.maxLines, id: \.self) { i in lineSlot(Slot(block: name, line: i)) }
             Spacer(minLength: 0)
         }
-        .toggleStyle(PaperCheckboxStyle())
         .padding(Paper.pad)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Paper.surface, in: RoundedRectangle(cornerRadius: Paper.radius))
-        .overlay(RoundedRectangle(cornerRadius: Paper.radius).stroke(Paper.ink, lineWidth: Paper.line))
-        .simultaneousGesture(TapGesture().onEnded { activeBlock = name })
+        .overlay(RoundedRectangle(cornerRadius: Paper.radius).stroke(Paper.ink, lineWidth: Paper.thin))
         .dropDestination(for: String.self) { items, _ in      // anywhere on the card, also when it has no line yet
             guard let raw = items.first else { return false }
             return dropOnBlock(raw, block: name)
         }
     }
 
-    /// A drop on the card itself: goes to the first line with room; an empty block gets its first line.
+    /// A drop on the card itself: goes to the first line with room.
     private func dropOnBlock(_ raw: String, block: String) -> Bool {
-        if case .block(let src)? = Dragged(raw) { return edit { $0.swapBlocks(src, block) } }
-        let lines = style.block(block).lines
-        if let i = lines.firstIndex(where: { $0.items.count < FooterStyle.maxItems }) {
-            return dropChip(raw, block: block, line: i, index: nil)
-        }
-        guard Dragged(raw) != nil, lines.count < FooterStyle.maxLines else { return false }
-        model.editStyle { $0.modify(block) { $0.lines.append(StyleLine(items: [])) } }
-        let ok = dropChip(raw, block: block, line: lines.count, index: nil)
-        if !ok { model.editStyle { $0.modify(block) { $0.lines.removeLast() } } }
-        return ok
+        let free = (0..<FooterStyle.maxLines).first { line(Slot(block: block, line: $0)).items.count < FooterStyle.maxItems }
+        return dropChip(raw, block: block, line: free ?? 0, index: nil)
     }
 
-    private func lineEditor(_ block: String, _ li: Int, _ ln: StyleLine) -> some View {
-        VStack(alignment: .leading, spacing: Paper.inner) {
-            HStack {
-                Text("第 \(li + 1) 行").font(.system(size: 12, weight: .semibold)).foregroundStyle(Paper.muted)
-                Spacer()
-                Button {
-                    model.editStyle { $0.modify(block) { $0.lines.remove(at: li) } }
-                    selection = nil
-                } label: { Image(systemName: "trash") }
-                .buttonStyle(.plain).foregroundStyle(Paper.muted).help("刪除這一行").accessibilityLabel("刪除這一行")
+    private func lineSlot(_ s: Slot) -> some View {
+        let items = line(s).items, on = slot == s
+        return FlowLayout(spacing: 6) {
+            ForEach(Array(items.enumerated()), id: \.offset) { ii, token in
+                chip(s.block, s.line, ii, token, count: items.count)
             }
-            FlowLayout(spacing: 6) {
-                ForEach(Array(ln.items.enumerated()), id: \.offset) { ii, token in
-                    chip(block, li, ii, token, count: ln.items.count)
-                }
-                if !ln.items.isEmpty { endSlot(block, li) }
-            }
-            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-            .overlay {
-                if ln.items.isEmpty {
-                    RoundedRectangle(cornerRadius: Paper.controlRadius)
-                        .strokeBorder(Paper.muted, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                        .overlay(Text("拖到這裡").font(.system(size: 12)).foregroundStyle(Paper.muted))
-                }
-            }
-            .dropDestination(for: String.self) { items, _ in
-                guard let raw = items.first else { return false }
-                return dropChip(raw, block: block, line: li, index: nil)
-            } isTargeted: { on in
-                let key = "\(block):\(li)"
-                if on { endTarget = key } else if endTarget == key { endTarget = nil }
-            }
-
-            HStack(spacing: Paper.inner) {
-                PaperDropdown(entries: sizeChoices.map { s in
-                    .item(s.label, checked: s.value == ln.size) { model.editStyle { $0.modify(block) { $0.lines[li].size = s.value } } }
-                }, accessibility: "字級") {
-                    Text("字級 " + (sizeChoices.first { $0.value == ln.size }?.label ?? "\(ln.size)%"))
-                }
-                .fixedSize()
-                PaperDropdown(entries: toneChoices.map { t in
-                    .item(t.label, checked: t.value == ln.color) { model.editStyle { $0.modify(block) { $0.lines[li].color = t.value } } }
-                }, accessibility: "顏色") {
-                    Text("顏色 " + (toneChoices.first { $0.value == ln.color }?.label ?? ln.color))
-                }
-                .fixedSize()
-                Toggle("粗體", isOn: Binding(get: { ln.bold },
-                    set: { v in model.editStyle { $0.modify(block) { $0.lines[li].bold = v } } }))
-                Toggle("加線", isOn: Binding(get: { ln.sep == "divider" },
-                    set: { v in model.editStyle { $0.modify(block) { $0.lines[li].sep = v ? "divider" : "gap" } } }))
-                Spacer(minLength: 0)
+            if !items.isEmpty { endSlot(s.block, s.line) }
+        }
+        .frame(maxWidth: .infinity, minHeight: Paper.compactHeight, alignment: .leading)
+        .overlay(alignment: .leading) {
+            if items.isEmpty {
+                Text("第 \(s.line + 1) 行（空）").font(.system(size: 12)).foregroundStyle(Paper.muted).allowsHitTesting(false)
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Paper.fill.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+        .padding(8)
+        .background {       // a button behind the chips: a tap gesture on the whole slot does not get mouse clicks
+            Button { slot = s; selection = nil } label: {
+                RoundedRectangle(cornerRadius: Paper.controlRadius).fill(on ? Paper.fill : Paper.surface)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityHidden(true)
+        }
+        .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius)
+            .strokeBorder(on ? Paper.ink : Paper.muted.opacity(0.6),
+                          style: StrokeStyle(lineWidth: on ? 2 : 1, dash: items.isEmpty && !on ? [4, 3] : []))
+            .allowsHitTesting(false))
+        .dropDestination(for: String.self) { items, _ in
+            guard let raw = items.first else { return false }
+            return dropChip(raw, block: s.block, line: s.line, index: nil)
+        } isTargeted: { on in
+            let key = "\(s.block):\(s.line)"
+            if on { endTarget = key } else if endTarget == key { endTarget = nil }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(blockTitles[s.block] ?? "")第 \(s.line + 1) 行")
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { slot = s; selection = nil }
+    }
+
+    private func sizeButton(_ block: String, _ li: Int, _ ln: StyleLine, _ step: Int, _ symbol: String,
+                            _ label: String) -> some View {
+        Button { model.editStyle { _ = $0.resizeLine(block, line: li, by: step) } } label: {
+            Image(systemName: symbol).font(.system(size: 10, weight: .bold)).frame(width: 10, height: 12)
+        }
+        .buttonStyle(PaperButtonStyle(compact: true))
+        .disabled(ln.size == (step < 0 ? FooterStyle.sizeRange.lowerBound : FooterStyle.sizeRange.upperBound))
+        .help("這一行的字\(label) 5%").accessibilityLabel("字級\(label)，目前 \(ln.size)%")
     }
 
     private func chip(_ block: String, _ li: Int, _ ii: Int, _ token: String, count: Int) -> some View {
@@ -259,7 +304,7 @@ struct StyleEditorView: View {
                 Button { move(block, li, ii, -1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain).accessibilityLabel("往前移")
             }
             Image(systemName: tokenSymbols[token] ?? "text.alignleft").font(.system(size: 11))
-            Text(tokenLabels.first { $0.token == token }?.label ?? token)
+            Text((Self.trayTokens + tokenLabels).first { $0.token == token }?.label ?? token)
             if selected && ii < count - 1 {
                 Button { move(block, li, ii, 1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain).accessibilityLabel("往後移")
             }
@@ -278,7 +323,7 @@ struct StyleEditorView: View {
                     .offset(x: -5)
             }
         }
-        .onTapGesture { selection = selected ? nil : id }
+        .onTapGesture { selection = selected ? nil : id; slot = Slot(block: block, line: li) }
         .draggable(Self.payload(id))
         .dropDestination(for: String.self) { items, _ in
             guard let raw = items.first else { return false }
@@ -330,12 +375,11 @@ struct StyleEditorView: View {
 
     /// Applies one edit to the style; the editing rules themselves live in FooterStyle (and are unit tested).
     private func edit(_ op: (inout FooterStyle) -> Bool) -> Bool {
-        var ok = false
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-            model.editStyle { st in
-                var copy = st
-                if op(&copy) { st = copy; ok = true }
-            }
+        let old = model.effectiveStyle
+        var new = old
+        let ok = op(&new)
+        if ok && new != old {       // a refused or pointless drop must not turn a built-in style into a custom one
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { model.editStyle { $0 = new } }
         }
         selection = nil
         dropTarget = nil
@@ -357,11 +401,11 @@ struct StyleEditorView: View {
             return edit { $0.swapBlocks(src, block) }
         case .token(let token):
             guard Self.trayTokens.contains(where: { $0.token == token }) else { return false }
-            if Self.blockNames.contains(block) { activeBlock = block }
-            return edit { $0.insertItem(token, block: block, line: line, before: index) }
+            slot = Slot(block: block, line: line)
+            return edit { $0.padLines(block, to: line) && $0.insertItem(token, block: block, line: line, before: index) }
         case .chip(let b, let l, let i):
-            if Self.blockNames.contains(block) { activeBlock = block }
-            return edit { $0.moveItem(fromBlock: b, line: l, index: i, toBlock: block, line: line, before: index) }
+            slot = Slot(block: block, line: line)
+            return edit { $0.padLines(block, to: line) && $0.moveItem(fromBlock: b, line: l, index: i, toBlock: block, line: line, before: index) }
         }
     }
 
@@ -379,47 +423,6 @@ extension FooterStyle {
         case "left": f(&left)
         case "right": f(&right)
         default: f(&center)
-        }
-    }
-}
-
-/// Three columns whose widths follow weights (the block being edited gets more); all share the tallest height.
-struct WeightedRow: Layout {
-    var weights: [CGFloat]
-    var spacing: CGFloat
-
-    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
-        get {
-            let w = weights + [1, 1, 1]
-            return AnimatablePair(w[0], AnimatablePair(w[1], w[2]))
-        }
-        set { weights = [newValue.first, newValue.second.first, newValue.second.second] }
-    }
-
-    private func widths(_ total: CGFloat, _ n: Int) -> [CGFloat] {
-        let w = Array((weights + [1, 1, 1]).prefix(n))
-        let sum = max(w.reduce(0, +), 0.001)
-        let free = max(0, total - spacing * CGFloat(max(0, n - 1)))
-        return w.map { free * $0 / sum }
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let total = proposal.width ?? 900
-        let ws = widths(total, subviews.count)
-        var h: CGFloat = 0
-        for (i, v) in subviews.enumerated() {
-            h = max(h, v.sizeThatFits(ProposedViewSize(width: ws[i], height: nil)).height)
-        }
-        return CGSize(width: total, height: h)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let ws = widths(bounds.width, subviews.count)
-        var x = bounds.minX
-        for (i, v) in subviews.enumerated() {
-            v.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading,
-                    proposal: ProposedViewSize(width: ws[i], height: bounds.height))
-            x += ws[i] + spacing
         }
     }
 }
