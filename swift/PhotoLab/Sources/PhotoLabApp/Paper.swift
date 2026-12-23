@@ -133,7 +133,7 @@ struct PaperSwitchStyle: ToggleStyle {
             HStack(spacing: 10) {
                 ZStack(alignment: configuration.isOn ? .trailing : .leading) {
                     Capsule().fill(configuration.isOn ? Paper.ink : Paper.fill)
-                    Capsule().strokeBorder(Paper.ink, lineWidth: Paper.line)
+                    Capsule().stroke(Paper.ink, lineWidth: Paper.line)
                     Circle().fill(Paper.surface)
                         .overlay(Circle().stroke(Paper.ink, lineWidth: configuration.isOn ? 0 : Paper.thin))
                         .frame(width: 16, height: 16).padding(.horizontal, 3)
