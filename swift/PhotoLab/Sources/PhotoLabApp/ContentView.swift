@@ -112,7 +112,9 @@ struct ContentView: View {
                                                     set: { if !$0 { model.startupWarning = nil } }),
                      message: model.startupWarning ?? "", buttons: [DialogButton(label: "好", role: .primary)])
         .paperDialog("無法儲存", isPresented: Binding(get: { presetError != nil }, set: { if !$0 { presetError = nil } }),
-                     message: presetError ?? "", buttons: [DialogButton(label: "好", role: .primary)])
+                     message: presetError ?? "", buttons: [DialogButton(label: "好", role: .primary) {
+                         if model.presets.count < Presets.maxUser { showSavePreset = true }     // the typed name is still there
+                     }])
         .paperDialog("輸出檔已存在", isPresented: Binding(get: { model.overwritePrompt != nil },
                                                       set: { if !$0 && model.overwritePrompt != nil { model.resolveOverwrite(nil) } }),
                      message: model.overwritePrompt.map(overwriteMessage) ?? "",
