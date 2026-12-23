@@ -189,7 +189,7 @@ final class AppModel {
     private static let emptyNote = "還沒有照片：把資料夾或照片拖進這個視窗，或用下面的按鈕加入"
     static let loadingNote = "載入中…"
     var previewNote = AppModel.loadingNote
-    var status = "待機中"
+    var status = ""
     var exporting = false
     var progress = 0.0
     var overwritePrompt: OverwritePrompt?
@@ -994,6 +994,7 @@ final class AppModel {
     func resolveOverwrite(_ choice: ExistingFiles?) {
         let prompt = overwritePrompt
         overwritePrompt = nil
+        if choice == nil { status = "已取消，沒有匯出任何照片" }
         guard let choice, choice != .ask, let prompt, !exporting, !planning else { return }
         let items = prompt.items, out = prompt.out
         guard !Self.conflicts(items, folders, out) else {
@@ -1018,7 +1019,7 @@ final class AppModel {
             await MainActor.run {
                 guard let model = self else { return }
                 model.planning = false
-                model.status = "待機中"
+                model.status = ""
                 then(entries, index)
             }
         }

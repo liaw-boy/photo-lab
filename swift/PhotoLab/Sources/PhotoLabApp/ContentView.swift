@@ -811,17 +811,29 @@ struct ContentView: View {
     // MARK: actions + strip
 
     private var actionBar: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            actionButtons
+            // a row of its own: next to the buttons there was no room for the result of an export
+            HStack(spacing: Paper.gap) {
+                Text(model.photos.isEmpty ? "" : "\(model.photos.count) 張，已勾選 \(model.checkedCount) 張")
+                    .font(.system(size: 13, weight: .bold)).lineLimit(1).fixedSize()
+                Text(model.status).font(.system(size: 12)).lineLimit(1).truncationMode(.middle).help(model.status)
+                Spacer(minLength: 0)
+            }
+            .frame(height: 18)
+        }
+        .padding(.horizontal, Paper.gap + 2)
+        .padding(.bottom, 2)
+    }
+
+    private var actionButtons: some View {
         HStack(spacing: Paper.inner) {
             PaperDropdown(entries: sourceEntries, accessibility: "來源") {
                 Text(model.folders.isEmpty && model.imported.isEmpty ? "還沒有來源，按這裡加入" : model.viewLabel)
                     .lineLimit(1).truncationMode(.middle).frame(maxWidth: 200, alignment: .leading)
             }
             .fixedSize()
-            Text(model.photos.isEmpty ? "" : "\(model.photos.count) 張，已勾選 \(model.checkedCount) 張")
-                .font(.system(size: 13, weight: .bold)).lineLimit(1).fixedSize()
             Spacer()
-            Text(model.status).font(.system(size: 12)).foregroundStyle(Paper.muted).lineLimit(1).truncationMode(.middle)
-                .help(model.status)
             if let dir = model.lastExportDir, !model.exporting {
                 Button { model.reveal(dir) } label: { Label("在 Finder 顯示", systemImage: "folder") }
                     .buttonStyle(PaperButtonStyle(compact: true))
@@ -841,8 +853,6 @@ struct ContentView: View {
                 .help(model.outputDir.map { "匯出到 \($0.path)（⌘E）" } ?? "匯出勾選的照片；會先請你選輸出資料夾（⌘E）")
                 .disabled(model.exporting || model.planning || model.checkedCount == 0)
         }
-        .padding(.horizontal, Paper.gap + 2)
-        .padding(.bottom, 2)
     }
 
     /// Drag this bar up / down to resize the strip; the thumbnails scale with it (56...180 pt high, remembered).
