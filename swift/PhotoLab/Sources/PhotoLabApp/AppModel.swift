@@ -408,7 +408,6 @@ final class AppModel {
 
     /// Lists the photos of the current view in the background, keeping the ticks of those already known.
     func reloadPhotos() {
-        for p in photos { checkedState[p.url] = p.checked }
         let v = view, fs = folders, imp = imported
         listTask?.cancel()
         listTask = Task.detached(priority: .userInitiated) { [weak self] in
@@ -434,6 +433,7 @@ final class AppModel {
 
     private func show(_ urls: [URL], total: Int) {
         let wasEmpty = photos.isEmpty
+        for p in photos { checkedState[p.url] = p.checked }     // now, not when the listing started: ticks go on meanwhile
         photos = urls.map { u in
             var item = PhotoItem(url: u)
             item.checked = checkedState[u] ?? true
