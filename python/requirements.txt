@@ -2,4 +2,4 @@ customtkinter==6.0.0
 darkdetect==0.8.0
 packaging==26.3
 pillow==13.0.0
-tkinterdnd2==0.6.3
+tkinterdnd2==0.7.0
