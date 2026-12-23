@@ -36,11 +36,13 @@ struct SourceManagerView: View {
                 Button("清除失效項目") { model.clearMissing() }.buttonStyle(PaperButtonStyle(compact: true))
                 Spacer()
                 Button("完成") { dismiss() }.buttonStyle(PaperButtonStyle(filled: true, compact: true))
+                    .keyboardShortcut(.defaultAction)
             }
         }
         .padding(20)
         .frame(width: 640)
         .background(Paper.bg)
+        .onExitCommand { dismiss() }
         .onAppear { model.countsShowExported = true; model.refreshCounts() }
         .onDisappear { model.countsShowExported = false }
     }
@@ -49,26 +51,32 @@ struct SourceManagerView: View {
                      missing: Bool = false,
                      select: @escaping () -> Void, remove: (() -> Void)?) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: active ? "largecircle.fill.circle" : "circle")
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .semibold))
-                Text(missing ? "找不到這個資料夾" : subtitle).font(.system(size: 11))
-                    .foregroundStyle(missing ? Color.red : Paper.muted).lineLimit(1).truncationMode(.middle)
+            Button(action: select) {
+                HStack(spacing: 10) {
+                    Image(systemName: active ? "largecircle.fill.circle" : "circle").accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).font(.system(size: 13, weight: .semibold))
+                        Text(missing ? "找不到這個資料夾" : subtitle).font(.system(size: 11))
+                            .foregroundStyle(missing ? Color.red : Paper.muted).lineLimit(1).truncationMode(.middle)
+                    }
+                    Spacer()
+                    if let count {
+                        Text(exported.map { "\(count) 張 · 已輸出 \($0)" } ?? "\(count) 張")
+                            .font(.system(size: 12)).foregroundStyle(Paper.muted)
+                            .help("已輸出：目前的輸出資料夾裡已有它的輸出檔")
+                    }
+                }
+                .padding(.vertical, 10).padding(.leading, 10).contentShape(Rectangle())
             }
-            Spacer()
-            if let count {
-                Text(exported.map { "\(count) 張 · 已輸出 \($0)" } ?? "\(count) 張")
-                    .font(.system(size: 12)).foregroundStyle(Paper.muted)
-                    .help("已輸出：目前的輸出資料夾裡已有它的輸出檔")
-            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(active ? .isSelected : [])
             if let remove {
-                Button("移除", action: remove).buttonStyle(PaperButtonStyle(compact: true)).help("只從清單移除，不會刪除任何檔案")
+                Button("移除", action: remove).buttonStyle(PaperButtonStyle(compact: true))
+                    .accessibilityLabel("移除 \(title)").help("只從清單移除，不會刪除任何檔案")
             }
         }
-        .padding(10)
+        .padding(.trailing, 10)
         .background(Paper.surface, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Paper.ink, lineWidth: active ? Paper.line : Paper.thin))
-        .contentShape(Rectangle())
-        .onTapGesture(perform: select)
     }
 }
