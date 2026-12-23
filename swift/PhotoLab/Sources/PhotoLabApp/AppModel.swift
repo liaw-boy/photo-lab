@@ -10,6 +10,7 @@ struct PhotoItem: Identifiable, Equatable {
     var name: String { url.lastPathComponent }
     var checked = true
     var thumb: NSImage?
+    var unreadable = false
     var mark: Mark = .none
 
     enum Mark { case none, done, failed, skipped }
@@ -476,12 +477,13 @@ final class AppModel {
         thumbTask = Task.detached(priority: .utility) { [weak self] in
             for url in urls {
                 if Task.isCancelled { return }
-                guard let cg = ThumbCache.thumbnail(for: url, maxEdge: 360) else { continue }
-                let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+                let img = ThumbCache.thumbnail(for: url, maxEdge: 360)
+                    .map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
                 guard let model = self else { return }
                 await MainActor.run {
                     guard let i = model.photos.firstIndex(where: { $0.url == url }) else { return }
                     model.photos[i].thumb = img
+                    model.photos[i].unreadable = img == nil
                 }
             }
         }

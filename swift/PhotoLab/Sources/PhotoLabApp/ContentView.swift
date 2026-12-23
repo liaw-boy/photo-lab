@@ -954,7 +954,7 @@ struct ThumbTile: View {
         .modifier(PaperHover(active: !isSelected, radius: 12))
         .onTapGesture(perform: select)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(item.name + (item.checked ? "，已勾選" : "") + (markText.isEmpty ? "" : "，\(markText)"))
+        .accessibilityLabel(item.name + (item.checked ? "，已勾選" : "") + (item.unreadable ? "，讀不到" : "") + (markText.isEmpty ? "" : "，\(markText)"))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { select() }
     }
@@ -963,6 +963,13 @@ struct ThumbTile: View {
         ZStack(alignment: .topLeading) {
             Group {
                 if let t = item.thumb { Image(nsImage: t).resizable().scaledToFill() }
+                else if item.unreadable {
+                    VStack(spacing: 4) {
+                        Image(systemName: "exclamationmark.triangle").font(.system(size: 16))
+                        Text("讀不到").font(.system(size: 11))
+                    }
+                    .foregroundStyle(Paper.ink).frame(maxWidth: .infinity, maxHeight: .infinity).background(Paper.fill)
+                }
                 else { Rectangle().fill(Paper.fill) }
             }
             .frame(width: width, height: height)
