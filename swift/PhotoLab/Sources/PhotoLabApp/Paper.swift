@@ -587,8 +587,8 @@ struct PaperDialogModifier: ViewModifier {
     }
 
     private func press(_ b: DialogButton) {
+        b.action()                  // first: closing counts as 取消 for a dialog that holds a question
         isPresented = false
-        b.action()
     }
 }
 
