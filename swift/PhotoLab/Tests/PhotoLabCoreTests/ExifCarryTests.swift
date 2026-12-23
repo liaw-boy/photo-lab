@@ -65,6 +65,24 @@ final class ExifCarryTests: XCTestCase {
         XCTAssertTrue(info.complete)
     }
 
+    func testColourSpaceTagFollowsTheOutput() throws {
+        let url = try source()
+        defer { try? FileManager.default.removeItem(at: url) }
+        for (name, tag) in [(CGColorSpace.sRGB, 1), (CGColorSpace.displayP3, nil)] as [(CFString, Int?)] {
+            let ctx = try XCTUnwrap(CGContext(data: nil, width: 30, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: try XCTUnwrap(CGColorSpace(name: name)),
+                                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            let img = try XCTUnwrap(ctx.makeImage())
+            let seg = try XCTUnwrap(ExifCarry.segment(from: url, width: 30, height: 40, space: img.colorSpace))
+            let p = props(try Renderer.encodeJPEG(img, quality: 0.9, signature: "0123456789abcdef",
+                                                  source: "fedcba9876543210", exif: seg))
+            let exif = try XCTUnwrap(p[kCGImagePropertyExifDictionary] as? [CFString: Any])
+            XCTAssertEqual(exif[kCGImagePropertyExifColorSpace] as? Int, tag, "\(name)")
+            XCTAssertEqual(exif[kCGImagePropertyExifFNumber] as? Double, 2.8)
+            XCTAssertEqual(exif[kCGImagePropertyExifPixelXDimension] as? Int, 30)
+        }
+    }
+
     func testNoTagsNoSegment() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("plain-\(UUID().uuidString).png")
         let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)!
