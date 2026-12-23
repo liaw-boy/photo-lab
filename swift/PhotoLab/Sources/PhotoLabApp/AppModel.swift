@@ -216,6 +216,7 @@ final class AppModel {
     private var previewSource: CGImage?
     private var previewInfo = PhotoInfo.sample
     private var previewTask: Task<Void, Never>?
+    private var loadTask: Task<Void, Never>?
     private var exportTask: Task<Void, Never>?
     private var listTask: Task<Void, Never>?
     private var checkedState: [URL: Bool] = [:]
@@ -444,7 +445,8 @@ final class AppModel {
             : ""
         if selected == nil || !photos.contains(where: { $0.url == selected }) { selected = photos.first?.url }
         if photos.isEmpty {
-            preview = nil; previewSource = nil
+            previewSource = nil
+            schedulePreview()
             previewNote = noSource ? Self.emptyNote : "這裡沒有 JPEG / PNG / TIFF / HEIC 照片"
         } else if wasEmpty {
             previewNote = Self.loadingNote
@@ -851,12 +853,13 @@ final class AppModel {
     private func loadPreviewSource() { if let url = selected { loadPreviewSource(edge: max(1800, min(6000, neededEdge * 5 / 4)), url: url) } }
 
     private func loadPreviewSource(edge: Int, url: URL) {
-        Task.detached(priority: .userInitiated) { [weak self] in
+        loadTask?.cancel()                      // a smaller load that ends late must not replace this one
+        loadTask = Task.detached(priority: .userInitiated) { [weak self] in
             let img = try? Renderer.loadPreview(url: url, maxEdge: edge)
             let info = ExifReader.read(url: url)
             guard let model = self else { return }
             await MainActor.run {
-                guard model.selected == url else { return }
+                guard !Task.isCancelled, model.selected == url else { return }
                 model.previewSource = img
                 model.previewSourceEdge = edge
                 model.previewInfo = info
@@ -868,7 +871,7 @@ final class AppModel {
 
     func schedulePreview() {
         previewTask?.cancel()
-        guard let src = previewSource else { return }
+        guard let src = previewSource else { preview = nil; return }
         let s = settings, info = previewInfo, res = resources
         let options = showOriginal ? s.renderOptions(lut: nil) : s.renderOptions
         let target = CGSize(width: previewTarget.width * zoom, height: previewTarget.height * zoom)
@@ -884,7 +887,7 @@ final class AppModel {
             let img = NSImage(cgImage: out, size: NSSize(width: Double(out.width) / scale,
                                                          height: Double(out.height) / scale))
             guard let model = self else { return }
-            await MainActor.run { model.preview = img }
+            await MainActor.run { if !Task.isCancelled { model.preview = img } }
         }
     }
 
