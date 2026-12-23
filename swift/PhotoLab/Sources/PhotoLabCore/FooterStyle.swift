@@ -167,12 +167,15 @@ public struct FooterStyle: Sendable, Equatable {
     }
 }
 
-enum Clamp {
+public enum Clamp {
+    /// A finite JSON number; nil for true / false. (`is Bool` would take the numbers 0 and 1 for Booleans as well.)
+    public static func number(_ v: Any?) -> Double? {
+        guard let n = v as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue.isFinite else { return nil }
+        return n.doubleValue
+    }
+
     static func value(_ v: Any?, _ lo: Double, _ hi: Double, _ dflt: Double) -> Double {
-        var d: Double?
-        if let n = v as? NSNumber, !(v is Bool) { d = n.doubleValue }
-        else if let s = v as? String { d = Double(s) }
-        guard let x = d, x.isFinite else { return dflt }
+        guard let x = number(v) ?? (v as? String).flatMap(Double.init), x.isFinite else { return dflt }
         return min(hi, max(lo, x))
     }
 }

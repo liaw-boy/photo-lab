@@ -51,9 +51,7 @@ struct SavedState {
         out.imported = paths(obj["imported"], max: maxImported)
         if let v = obj["view"] as? String, v.count <= 4100 { out.view = v }
         if let a = obj["appearance"] as? String, ["light", "dark", "system"].contains(a) { out.appearance = a }
-        if let h = obj["thumb_h"] as? NSNumber, !(obj["thumb_h"] is Bool), h.doubleValue.isFinite {
-            out.thumbHeight = min(180, max(56, h.doubleValue))
-        }
+        if let h = Clamp.number(obj["thumb_h"]) { out.thumbHeight = min(180, max(56, h)) }
         if let p = obj["presets"] as? [String: Any] {
             for (name, v) in p.prefix(Presets.maxUser) {
                 let clean = Text.clean(name, maxLength: 30)
