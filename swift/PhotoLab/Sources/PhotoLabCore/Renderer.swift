@@ -244,6 +244,7 @@ public enum Renderer {
     /// The JPEG bytes `saveJPEG` writes; `source` (an `OutputSignature.sourceID`) is stored next to the signature.
     public static func encodeJPEG(_ image: CGImage, quality: Double, signature: String? = nil,
                                   source: String? = nil, exif: Data? = nil) throws -> Data {
+        guard max(image.width, image.height) <= 65_535 else { throw RenderError.tooLarge }     // the format's limit
         let q = Int((min(1, max(0, quality)) * 100).rounded())
         var data: Data
         let comment = signature.map { OutputSignature.comment(signature: $0, source: source) }

@@ -51,4 +51,13 @@ final class OpaqueRGBTests: XCTestCase {
             for v in try centre(Renderer.render(clear, options: o)) { XCTAssertEqual(v, 255, accuracy: 2, style.rawValue) }
         }
     }
+
+    func testCanvasLargerThanJPEGAllowsIsTooLarge() throws {
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: 65_536, height: 1, bitsPerComponent: 8, bytesPerRow: 0,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        XCTAssertThrowsError(try Renderer.encodeJPEG(try XCTUnwrap(ctx.makeImage()), quality: 0.9)) {
+            guard case RenderError.tooLarge? = $0 as? RenderError else { return XCTFail("\($0)") }
+        }
+    }
 }
