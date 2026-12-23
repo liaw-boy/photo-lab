@@ -66,6 +66,7 @@ struct PhotoLabApp: App {
     var body: some Scene {
         WindowGroup("Photo_Lab") {
             ContentView(model: model)
+                .respectReduceMotion()
                 .preferredColorScheme(scheme)
                 .onAppear { AppDelegate.model = model; openLaunchArguments() }
         }
@@ -120,6 +121,7 @@ struct PhotoLabApp: App {
 
         Window("樣式編輯器", id: "style-editor") {
             StyleEditorView(model: model)
+                .respectReduceMotion()
                 .preferredColorScheme(scheme)
         }
         .defaultSize(width: 1180, height: 700)

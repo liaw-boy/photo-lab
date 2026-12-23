@@ -587,7 +587,18 @@ struct PaperDialogModifier: ViewModifier {
     }
 }
 
+/// 系統設定 > 輔助使用 > 減少動態效果: everything below changes at once instead of sliding or springing.
+private struct RespectReduceMotion: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    func body(content: Content) -> some View {
+        content.transaction { if reduce { $0.animation = nil; $0.disablesAnimations = true } }
+    }
+}
+
 extension View {
+    func respectReduceMotion() -> some View { modifier(RespectReduceMotion()) }
+
     func paperDialog(_ title: String, isPresented: Binding<Bool>, message: String = "",
                      field: (placeholder: String, text: Binding<String>)? = nil,
                      buttons: [DialogButton]) -> some View {
