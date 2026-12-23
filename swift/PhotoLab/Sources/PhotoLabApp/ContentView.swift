@@ -738,7 +738,7 @@ struct ContentView: View {
                             .disabled(model.busy)
                         }
                     }
-                    .foregroundStyle(Paper.muted).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .foregroundStyle(Paper.ink).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .onAppear { updateTarget(geo.size) }
