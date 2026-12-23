@@ -581,6 +581,7 @@ struct ContentView: View {
         PaperCard(title: "相機資訊", symbol: "camera") {
             Toggle("在底部顯示相機參數", isOn: $model.settings.footerOn).toggleStyle(PaperSwitchStyle())
             if model.settings.footerOn {
+                if model.preview != nil, model.previewInfo == PhotoInfo() { NoCameraInfoNote() }
                 FlowLayout(spacing: 6) {
                     ForEach(Presets.footerLooks, id: \.name) { look in
                         Button(look.name) { model.applyLook(look.name) }
@@ -918,6 +919,14 @@ struct ContentView: View {
         .modifier(PhotoKeys(model: model, blocked: dialogOpen))
         .padding(.horizontal, Paper.gap + 2)
         .padding(.bottom, Paper.inner)
+    }
+}
+
+/// Why the footer of the photo on screen stays empty.
+struct NoCameraInfoNote: View {
+    var body: some View {
+        Text("這張照片沒有相機資訊（截圖或編輯過的檔案常會這樣），底部只會顯示自訂文字")
+            .font(.system(size: 12)).foregroundStyle(Paper.muted).fixedSize(horizontal: false, vertical: true)
     }
 }
 

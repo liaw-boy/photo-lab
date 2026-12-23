@@ -39,6 +39,7 @@ struct StyleEditorView: View {
             VStack(alignment: .leading, spacing: Paper.gap + 4) {
                 header
                 previewStrip
+                if strip != nil, model.previewInfo == PhotoInfo() { NoCameraInfoNote() }
                 HStack(alignment: .top, spacing: Paper.gap) {
                     ForEach(Self.blockNames, id: \.self) { name in blockCard(name) }
                 }

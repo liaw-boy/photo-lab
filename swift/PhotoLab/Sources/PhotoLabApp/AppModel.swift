@@ -215,7 +215,7 @@ final class AppModel {
     private var saveTask: Task<Void, Never>?
     private var keepStateFile = false
     private var previewSource: CGImage?
-    private var previewInfo = PhotoInfo.sample
+    private(set) var previewInfo = PhotoInfo.sample
     private var previewTask: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
     private var exportTask: Task<Void, Never>?
