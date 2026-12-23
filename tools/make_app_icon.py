@@ -1,81 +1,50 @@
 #!/usr/bin/env python3
 """Draws the app icon: assets/icon_1024.png and assets/PhotoLab.icns (needs Pillow, and macOS for iconutil).
 
-A photo with the app's white border and camera footer, on the ink of the interface. 16 and 32 px get a simpler
-drawing (one bold footer line, no second line or dot) because thin details turn to mud there.
+A photo with the app's white border and camera footer on a flat green, without gradients or shadows. 16 and 32 px get
+a simpler drawing (larger photo, one hill, a bold footer line, no dot) because thin details turn to mud there.
 """
 import subprocess
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 UNIT = 1024                      # the drawing is laid out on 1024 units; macOS wants an 824 body inside it
-SCALE = 2                        # drawn larger, then reduced, for smooth edges
-INK, PAPER, AMBER = (14, 14, 16), (252, 251, 248), (255, 168, 38)
-
-
-def gradient(size, stops):
-    """Vertical gradient; stops: [(position 0-1, rgb), ...]."""
-    strip = Image.new("RGB", (1, size[1]))
-    for y in range(size[1]):
-        t = y / max(1, size[1] - 1)
-        for (p0, c0), (p1, c1) in zip(stops, stops[1:]):
-            if t <= p1:
-                k = (t - p0) / (p1 - p0)
-                strip.putpixel((0, y), tuple(round(a + (b - a) * k) for a, b in zip(c0, c1)))
-                break
-    return strip.resize(size)
+SCALE = 4                        # drawn larger, then reduced, for smooth edges
+GREEN, PAPER, SKY, SUN = (92, 131, 116), (255, 255, 255), (242, 192, 120), (255, 244, 220)
+SLATE, SAGE, CLAY = (51, 80, 90), (111, 143, 138), (217, 115, 78)
 
 
 def draw(small=False):
-    n = UNIT * SCALE
-
-    def box(x0, y0, x1, y1):
-        return [round(v * SCALE) for v in (x0, y0, x1, y1)]
-
-    def mask(rect, radius):
-        m = Image.new("L", (n, n), 0)
-        ImageDraw.Draw(m).rounded_rectangle(box(*rect), radius * SCALE, fill=255)
-        return m
-
-    out = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    body = mask((100, 100, 924, 924), 186)
-    out.paste(gradient((n, n), [(0, (58, 58, 63)), (1, INK)]), (0, 0), body)
-
-    card = (252, 182, 772, 842) if not small else (222, 162, 802, 862)
-    shadow = mask((card[0], card[1] + 18, card[2], card[3] + 18), 30).filter(ImageFilter.GaussianBlur(22 * SCALE))
-    shadow = ImageChops.multiply(shadow.point(lambda v: v * 6 // 10), body)
-    out.paste((0, 0, 0, 255), (0, 0, n, n), shadow)
-    out.paste(PAPER, (0, 0, n, n), mask(card, 30))
-
-    edge = 38 if not small else 52
-    photo = (card[0] + edge, card[1] + edge, card[2] - edge, card[3] - (164 if not small else 190))
-    w, h = photo[2] - photo[0], photo[3] - photo[1]
-    scene = Image.new("RGB", (n, n))
-    scene.paste(gradient((w * SCALE, h * SCALE), [(0, (52, 62, 112)), (0.5, (226, 110, 92)), (1, (255, 196, 112))]),
-                (photo[0] * SCALE, photo[1] * SCALE))
-    d = ImageDraw.Draw(scene)
-
-    def at(x, y):
-        return ((photo[0] + x * w) * SCALE, (photo[1] + y * h) * SCALE)
-
-    r = 0.13 * w * SCALE
-    cx, cy = at(0.68, 0.34)
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 238, 200))
-    d.polygon([at(0.38, 1), at(0.76, 0.56), at(1.2, 1)], fill=(74, 52, 92))
-    d.polygon([at(-0.2, 1), at(0.33, 0.42), at(0.86, 1)], fill=(30, 30, 58))
-    out.paste(scene, (0, 0), mask(photo, 10))
-
+    out = Image.new("RGBA", (UNIT * SCALE, UNIT * SCALE), (0, 0, 0, 0))
     d = ImageDraw.Draw(out)
-    x, y = photo[0], photo[3]
+
+    def rect(x0, y0, x1, y1, fill, radius=0):       # PIL paints the last pixel too, hence - 1
+        d.rounded_rectangle([x0 * SCALE, y0 * SCALE, x1 * SCALE - 1, y1 * SCALE - 1], radius * SCALE, fill=fill)
+
+    def circle(x, y, r, fill):
+        rect(x - r, y - r, x + r, y + r, fill, r)
+
+    def shape(fill, *points):
+        d.polygon([(x * SCALE, y * SCALE) for x, y in points], fill=fill)
+
+    rect(100, 100, 924, 924, GREEN, 186)
     if small:
-        d.rounded_rectangle(box(x, y + 62, x + 300, y + 128), 33 * SCALE, fill=INK)
+        rect(224, 160, 800, 864, PAPER, 30)
+        rect(288, 224, 736, 672, SKY)
+        circle(616, 344, 72, SUN)
+        shape(SLATE, (288, 672), (288, 560), (448, 400), (720, 672))
+        rect(288, 736, 608, 800, SLATE, 32)
     else:
-        d.rounded_rectangle(box(x, y + 44, x + 236, y + 74), 15 * SCALE, fill=INK)
-        d.rounded_rectangle(box(x, y + 98, x + 330, y + 118), 10 * SCALE, fill=(168, 166, 162))
-        d.ellipse(box(photo[2] - 44, y + 44, photo[2], y + 88), fill=AMBER)
+        rect(272, 196, 752, 828, PAPER, 30)
+        rect(314, 238, 710, 678, SKY)
+        circle(592, 352, 56, SUN)
+        shape(SLATE, (314, 678), (314, 560), (452, 408), (640, 678))
+        shape(SAGE, (536, 678), (632, 536), (710, 632), (710, 678))
+        rect(314, 736, 544, 766, SLATE, 15)
+        circle(688, 751, 24, CLAY)
     return out
 
 
