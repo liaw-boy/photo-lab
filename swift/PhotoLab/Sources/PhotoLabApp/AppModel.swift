@@ -212,6 +212,7 @@ final class AppModel {
     private var previewSourceEdge = 0
 
     private var saveTask: Task<Void, Never>?
+    private var keepStateFile = false
     private var previewSource: CGImage?
     private var previewInfo = PhotoInfo.sample
     private var previewTask: Task<Void, Never>?
@@ -252,8 +253,10 @@ final class AppModel {
         existingFiles = saved.existingFiles
         let (key, kept) = SourceKeyStore.load()
         sourceKey = key
+        startupWarning = saved.warning
+        keepStateFile = saved.keepFile
         if !kept {
-            startupWarning = "讀不到來源金鑰檔（Application Support/Photo_Lab/source.key），已改用這次專用的金鑰。"
+            startupWarning = (saved.warning.map { $0 + "\n\n" } ?? "") + "讀不到來源金鑰檔（Application Support/Photo_Lab/source.key），已改用這次專用的金鑰。"
                 + "這次匯出的照片，之後不會被認成同一張（只會另存 -2、-3…，不會覆蓋）。"
                 + "金鑰檔沒有被更動；如果它損壞了，可以移走它，下次啟動會建立新的。"
         }
@@ -284,6 +287,7 @@ final class AppModel {
 
     func saveNow() {
         saveTask?.cancel()
+        guard !keepStateFile else { return }
         var st = SavedState()
         st.settings = settings
         st.outputDir = outputDir?.path

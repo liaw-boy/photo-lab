@@ -20,6 +20,10 @@ struct SavedState {
     var appearance = "light"                      // light | dark | system
     var thumbHeight = 100.0                       // height of a thumbnail in the strip, 56...180
     var presets: [String: [String: Any]] = [:]
+    /// Told to the user at the start: the file on disk could not be used.
+    var warning: String?
+    /// The unusable file is still in its place: saving would destroy it.
+    var keepFile = false
 
     static var fileURL: URL {
         let base: URL
@@ -38,12 +42,19 @@ struct SavedState {
     }
 
     static func load() -> SavedState {
-        var st = stat()
-        let url = fileURL
-        guard stat(url.path, &st) == 0, st.st_size > 0, Int(st.st_size) <= maxBytes,
-              let data = try? Data(contentsOf: url),
-              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return SavedState() }
         var out = SavedState()
+        let obj: [String: Any]
+        switch StateFile.read(fileURL, maxBytes: maxBytes) {
+        case .missing: return out
+        case .object(let o): obj = o
+        case .unusable:
+            let kept = StateFile.setAside(fileURL)
+            out.keepFile = kept == nil
+            out.warning = "設定檔（Application Support/Photo_Lab/settings.json）損壞或讀不到，這次先用預設值。"
+                + (kept.map { "原本的檔案沒有刪除，已改名為 \($0.lastPathComponent)，裡面可能還有你的自訂預設。" }
+                    ?? "原本的檔案沒有更動；為了不蓋掉它，這次的設定變更不會儲存。")
+            return out
+        }
         out.settings = Settings(json: obj["settings"] as? [String: Any] ?? [:])
         if let p = obj["output_dir"] as? String, !p.isEmpty, p.count <= 4096 { out.outputDir = p }
         if let e = obj["existing_files"] as? String, let v = ExistingFiles(rawValue: e) { out.existingFiles = v }

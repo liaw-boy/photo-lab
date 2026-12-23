@@ -108,7 +108,7 @@ struct ContentView: View {
             DialogButton(label: "取消", role: .cancel),
             DialogButton(label: "刪除", role: .destructive) { model.deletePreset(model.presetName) },
         ])
-        .paperDialog("來源金鑰", isPresented: Binding(get: { model.startupWarning != nil },
+        .paperDialog("啟動提醒", isPresented: Binding(get: { model.startupWarning != nil },
                                                     set: { if !$0 { model.startupWarning = nil } }),
                      message: model.startupWarning ?? "", buttons: [DialogButton(label: "好", role: .primary)])
         .paperDialog("無法儲存", isPresented: Binding(get: { presetError != nil }, set: { if !$0 { presetError = nil } }),
