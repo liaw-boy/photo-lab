@@ -538,7 +538,8 @@ struct ContentView: View {
 
     private func lutRow(_ title: String, detail: String, on: Bool, swatch: NSImage? = nil, opens: Bool = false,
                         action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let keyed = on && !opens && filmsFocused        // where ↑ ↓ start from
+        return Button(action: action) {
             HStack(spacing: 8) {
                 if !opens {
                     Image(systemName: on ? "largecircle.fill.circle" : "circle").font(.system(size: 11))
@@ -556,7 +557,8 @@ struct ContentView: View {
             .padding(.horizontal, 10).frame(height: swatch == nil ? 30 : 40)
             .contentShape(Rectangle())
             .background(on ? Paper.ink.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: Paper.controlRadius))
-            .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink.opacity(0.2), lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius)
+                .stroke(Paper.ink.opacity(keyed ? 1 : 0.2), lineWidth: keyed ? Paper.line : 0.5))
             .modifier(PaperHover(active: !on))
         }
         .buttonStyle(.plain)
@@ -894,7 +896,7 @@ struct ContentView: View {
             LazyHStack(spacing: Paper.inner) {
                 let dups = model.duplicateNames
                 ForEach($model.photos) { $item in
-                    ThumbTile(item: $item, isSelected: model.selected == item.url, height: h,
+                    ThumbTile(item: $item, isSelected: model.selected == item.url, focused: stripFocused, height: h,
                               folderHint: dups.contains(item.name) ? item.url.deletingLastPathComponent().lastPathComponent : nil) {
                         model.selected = item.url
                         stripFocused = true
@@ -967,6 +969,7 @@ private struct ArrowKeys: ViewModifier {
 struct ThumbTile: View {
     @Binding var item: PhotoItem
     let isSelected: Bool
+    let focused: Bool
     let height: CGFloat
     var folderHint: String?
     let select: () -> Void
@@ -978,7 +981,7 @@ struct ThumbTile: View {
                 .padding(6)                                    // room for the selection ring around the picture
                 .overlay(
                     RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(Paper.ink, lineWidth: 2)
+                        .strokeBorder(Paper.ink, lineWidth: focused ? 3 : 2)
                         .opacity(isSelected ? 1 : 0)
                 )
             Text(folderHint.map { "\($0)/\(item.name)" } ?? item.name)
