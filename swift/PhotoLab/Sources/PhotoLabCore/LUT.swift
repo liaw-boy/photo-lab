@@ -73,6 +73,8 @@ public struct CubeLUT: Sendable {
                 guard parts.count == 4, parts.dropFirst().allSatisfy({ Float($0) == want }) else {
                     throw ParseError.unsupported("domain")
                 }
+            case "LUT_3D_INPUT_RANGE" where parts.count == 3 && Float(parts[1]) == 0 && Float(parts[2]) == 1:
+                return                              // DaVinci Resolve writes the standard range out
             case "LUT_3D_INPUT_RANGE", "LUT_1D_INPUT_RANGE":
                 throw ParseError.unsupported("range")
             default:

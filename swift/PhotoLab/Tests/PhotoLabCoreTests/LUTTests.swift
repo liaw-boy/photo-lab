@@ -93,4 +93,11 @@ final class LUTTests: XCTestCase {
             XCTAssertNil(LUTLibrary.url(for: bad, in: dir), bad)
         }
     }
+
+    func testStandardInputRangeIsAccepted() throws {
+        XCTAssertEqual(try CubeLUT.parse(cube({ ($0, $1, $2) }, header: "LUT_3D_INPUT_RANGE 0.0 1.0\n")).size, 2)
+        for bad in ["LUT_3D_INPUT_RANGE 0 2\n", "LUT_3D_INPUT_RANGE 0\n", "LUT_1D_INPUT_RANGE 0 1\n"] {
+            XCTAssertThrowsError(try CubeLUT.parse(cube({ ($0, $1, $2) }, header: bad)), bad)
+        }
+    }
 }
