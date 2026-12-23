@@ -74,7 +74,8 @@ struct SavedState {
         return out
     }
 
-    func save() {
+    /// False when it could not be written; the earlier file is then still there.
+    func save() -> Bool {
         let fm = FileManager.default
         let url = SavedState.fileURL
         let dir = url.deletingLastPathComponent()
@@ -87,10 +88,11 @@ struct SavedState {
             payload["existing_files"] = existingFiles.rawValue
             let data = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
             let tmp = dir.appendingPathComponent(".settings_\(UUID().uuidString).tmp")
-            guard fm.createFile(atPath: tmp.path, contents: data, attributes: [.posixPermissions: 0o600]) else { return }
-            if rename(tmp.path, url.path) != 0 { try? fm.removeItem(at: tmp) }
+            guard fm.createFile(atPath: tmp.path, contents: data, attributes: [.posixPermissions: 0o600]),
+                  rename(tmp.path, url.path) == 0 else { try? fm.removeItem(at: tmp); return false }
+            return true
         } catch {
-            // settings are a convenience: a write problem must never get in the way of the app
+            return false                // settings are a convenience: a write problem must never get in the way of the app
         }
     }
 }

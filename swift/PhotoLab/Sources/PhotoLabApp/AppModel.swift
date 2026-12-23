@@ -221,6 +221,8 @@ final class AppModel {
     private var listTask: Task<Void, Never>?
     private var thumbTask: Task<Void, Never>?
     private var checkedState: [URL: Bool] = [:]
+    /// What `add` could not take; shown once the new list is there (listing sets the status line).
+    private var notice = ""
     let resources = AppPaths.resources()
 
     /// The app's icon (the same picture the Python version uses), found next to the logos / fonts folders.
@@ -300,7 +302,7 @@ final class AppModel {
         st.appearance = appearance
         st.thumbHeight = thumbHeight
         st.presets = presets
-        st.save()
+        if !st.save() { status = "設定無法儲存，請檢查磁碟空間與權限" }
     }
 
     // MARK: sources
@@ -309,6 +311,7 @@ final class AppModel {
     func add(urls: [URL]) {
         var lastFolder: URL?
         var files: [URL] = []
+        var notes: [String] = [], unsupported = 0, folderLimit = false
         for u in urls {
             var isDir: ObjCBool = false
             guard FileManager.default.fileExists(atPath: u.path, isDirectory: &isDir) else { continue }
@@ -316,7 +319,7 @@ final class AppModel {
                 let f = u.standardizedFileURL
                 if !folders.contains(where: { $0.standardizedFileURL == f }) {
                     guard folders.count < SavedState.maxFolders else {
-                        status = "來源資料夾已達上限 \(SavedState.maxFolders) 個"
+                        folderLimit = true
                         continue
                     }
                     folders.append(f)
@@ -324,12 +327,23 @@ final class AppModel {
                 lastFolder = f
             } else if Files.extensions.contains(u.pathExtension.lowercased()), !u.lastPathComponent.hasPrefix(".") {
                 files.append(u.standardizedFileURL)
+            } else {
+                unsupported += 1
             }
         }
         if !files.isEmpty {
             var set = Set(imported)
-            for f in files where set.insert(f).inserted && imported.count < SavedState.maxImported { imported.append(f) }
+            let new = files.filter { set.insert($0).inserted }
+            let taken = new.prefix(max(0, SavedState.maxImported - imported.count))
+            imported += taken
+            if taken.count < new.count {
+                notes.append("已匯入的照片達上限 \(SavedState.maxImported) 張，有 \(new.count - taken.count) 張沒有加入")
+            }
         }
+        if folderLimit { notes.append("來源資料夾已達上限 \(SavedState.maxFolders) 個") }
+        if unsupported > 0 { notes.append("\(unsupported) 個檔案不支援（可用 JPEG / PNG / TIFF / HEIC）") }
+        notice = notes.joined(separator: "；")
+        if !notice.isEmpty { status = notice }
         if let lastFolder { view = .folder(lastFolder); reloadPhotos() }
         else if !files.isEmpty { view = .imported; reloadPhotos() }
         refreshCounts()
@@ -428,7 +442,7 @@ final class AppModel {
             urls = Array(urls.prefix(AppModel.maxPhotos))
             if Task.isCancelled { return }
             guard let model = self else { return }
-            await MainActor.run { model.show(urls, total: total) }
+            await MainActor.run { if !Task.isCancelled { model.show(urls, total: total) } }
         }
     }
 
@@ -441,9 +455,10 @@ final class AppModel {
             return item
         }
         let noSource = folders.isEmpty && imported.isEmpty
-        status = photos.isEmpty ? (noSource ? "" : "這裡沒有可用的照片")
+        status = !notice.isEmpty ? notice : photos.isEmpty ? (noSource ? "" : "這裡沒有可用的照片")
             : total > photos.count ? "共 \(total) 張，只載入前 \(photos.count) 張（上限）；請改選單一資料夾"
             : ""
+        notice = ""
         if selected == nil || !photos.contains(where: { $0.url == selected }) { selected = photos.first?.url }
         if photos.isEmpty {
             previewSource = nil
@@ -809,8 +824,12 @@ final class AppModel {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let payload: [String: Any] = ["format": "ig-border-style", "version": 1, "name": "",
                                       "style": effectiveStyle.json, "settings": [String: Any]()]
-        if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) {
-            try? data.write(to: url, options: .atomic)
+        do {
+            try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+                .write(to: url, options: .atomic)
+            status = "已匯出樣式"
+        } catch {
+            status = "樣式無法寫入這個位置，沒有匯出"
         }
     }
 
@@ -1014,6 +1033,7 @@ final class AppModel {
         let s = settings, res = resources, key = sourceKey, cache = sourceIDs
         // the LUT is read once here: replacing its file during the export changes neither the look nor the signature
         let lut = s.activeLUT, options = s.renderOptions(lut: lut), fingerprint = s.fingerprintSource(lut: lut)
+        let lutMissing = lut == nil && !s.lutName.isEmpty && s.lutIntensity > 0
         let reserved = Set(entries.map { $0.name.lowercased() })
         let actions = entries.map { ExportPlan.action(for: $0, policy: policy) }
         exportTask = Task.detached(priority: .userInitiated) { [weak self] in
@@ -1088,6 +1108,7 @@ final class AppModel {
                 model.exporting = false
                 var notes: [String] = []
                 if c > 0 { notes.append("\(c) 張自動改名") }
+                if lutMissing { notes.append("找不到 LUT，沒有套用底片風格") }
                 if nb > 0 { notes.append("\(nb) 張因已有同名檔案而加上編號") }
                 model.lastExportDir = d > 0 ? out : nil
                 model.status = (halted ? "已停止，已完成 \(d) 張、未處理 \(items.count - d - sk - f) 張" : "完成 \(d) 張") + (notes.isEmpty ? "" : "（" + notes.joined(separator: "，") + "）")
