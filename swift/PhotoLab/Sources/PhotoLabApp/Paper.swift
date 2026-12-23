@@ -14,6 +14,7 @@ enum Paper {
     static let bg = dyn(0.94, 0.11)         // window
     static let fill = dyn(0.93, 0.24)       // quiet fills inside a card
     static let muted = dyn(0.40, 0.67)     // at least 4.5:1 on bg, fill and surface
+    static let thumb = dyn(1, 0.38)         // the chosen segment: lighter than its track in both modes
     static let canvas = dyn(0.85, 0.06)     // behind the preview
     static let line: CGFloat = 1.5          // outline of a card
     static let thin: CGFloat = 1.0          // outline of a control inside a card
@@ -223,7 +224,7 @@ struct PaperSegmented<Value: Hashable>: View {
                         .background {
                             if on {
                                 RoundedRectangle(cornerRadius: Paper.controlRadius - 2, style: .continuous)
-                                    .fill(Paper.surface)
+                                    .fill(Paper.thumb)
                                     .shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
                                     .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius - 2, style: .continuous)
                                         .stroke(Paper.ink.opacity(0.12), lineWidth: 0.5))
