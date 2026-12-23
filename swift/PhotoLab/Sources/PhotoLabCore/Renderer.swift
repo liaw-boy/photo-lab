@@ -40,12 +40,28 @@ public enum Renderer {
 
     // MARK: rendering
 
+    /// Grey, CMYK and transparent photos as plain RGB, on white (the reference renderer's `_to_rgb`); others as they are.
+    static func opaqueRGB(_ photo: CGImage) throws -> CGImage {
+        if photo.colorSpace?.model == .rgb,
+           [.none, .noneSkipFirst, .noneSkipLast].contains(photo.alphaInfo) { return photo }
+        let space = photo.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        let box = CGRect(x: 0, y: 0, width: photo.width, height: photo.height)
+        guard let ctx = CGContext(data: nil, width: photo.width, height: photo.height, bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { throw RenderError.renderFailed }
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(box)
+        ctx.draw(photo, in: box)
+        guard let out = ctx.makeImage() else { throw RenderError.renderFailed }
+        return out
+    }
+
     /// Python's `round()` (half to even), so that the geometry matches the reference renderer pixel for pixel.
     static func rnd(_ v: Double) -> Int { Int(v.rounded(.toNearestOrEven)) }
 
     public static func render(_ photo: CGImage, options o: RenderOptions, footer: FooterSpec? = nil,
                               resources: Resources? = nil) throws -> CGImage {
-        let photo = o.lut.map { $0.apply(to: photo, intensity: o.lutIntensity) } ?? photo
+        let photo = try opaqueRGB(o.lut.map { $0.apply(to: photo, intensity: o.lutIntensity) } ?? photo)
         let w = photo.width, h = photo.height
         let longEdge = max(w, h)
         let space = photo.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
