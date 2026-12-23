@@ -73,7 +73,7 @@ struct SourceManagerView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title).font(.system(size: 13, weight: .semibold))
                         Text(missing ? "找不到這個資料夾" : subtitle).font(.system(size: 11))
-                            .foregroundStyle(missing ? Color.red : Paper.muted).lineLimit(1).truncationMode(.middle)
+                            .foregroundStyle(missing ? Paper.alert : Paper.muted).lineLimit(1).truncationMode(.middle)
                     }
                     Spacer()
                     if let count {

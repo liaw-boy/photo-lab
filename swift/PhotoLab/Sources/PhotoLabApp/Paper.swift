@@ -16,6 +16,11 @@ enum Paper {
     static let muted = dyn(0.40, 0.67)     // at least 4.5:1 on bg, fill and surface
     static let thumb = dyn(1, 0.38)         // the chosen segment: lighter than its track in both modes
     static let canvas = dyn(0.85, 0.06)     // behind the preview
+    /// Destructive actions and problems: a flat red, at least 4.5:1 on surface and fill.
+    static let alert = Color(nsColor: NSColor(name: nil) { a in
+        a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(srgbRed: 1, green: 0.55, blue: 0.5, alpha: 1)
+            : NSColor(srgbRed: 0.7, green: 0.13, blue: 0.1, alpha: 1)
+    })
     static let line: CGFloat = 1.5          // outline of a card
     static let thin: CGFloat = 1.0          // outline of a control inside a card
     static let radius: CGFloat = 12         // card corner
@@ -80,7 +85,7 @@ struct PaperButtonStyle: ButtonStyle {
             let lit = enabled && (hover || configuration.isPressed)
             configuration.label
                 .font(.system(size: 13, weight: style.filled ? .bold : .regular))
-                .foregroundStyle(style.destructive ? Color.red : style.filled ? Paper.onInk : Paper.ink)
+                .foregroundStyle(style.destructive ? Paper.alert : style.filled ? Paper.onInk : Paper.ink)
                 .padding(.horizontal, 12)
                 .frame(height: style.compact ? Paper.compactHeight : Paper.controlHeight)
                 .background(style.filled ? Paper.ink.opacity(lit ? 0.8 : 1) : (lit ? Paper.fill : Paper.surface),
@@ -225,9 +230,8 @@ struct PaperSegmented<Value: Hashable>: View {
                             if on {
                                 RoundedRectangle(cornerRadius: Paper.controlRadius - 2, style: .continuous)
                                     .fill(Paper.thumb)
-                                    .shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
                                     .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius - 2, style: .continuous)
-                                        .stroke(Paper.ink.opacity(0.12), lineWidth: 0.5))
+                                        .strokeBorder(Paper.ink.opacity(0.5), lineWidth: Paper.thin))
                                     .matchedGeometryEffect(id: "thumb", in: thumb)
                             }
                         }
@@ -577,7 +581,6 @@ struct PaperDialogModifier: ViewModifier {
         .frame(width: 440)
         .background(Paper.surface, in: RoundedRectangle(cornerRadius: Paper.radius + 2))
         .overlay(RoundedRectangle(cornerRadius: Paper.radius + 2).stroke(Paper.ink, lineWidth: Paper.line))
-        .shadow(color: .black.opacity(0.25), radius: 18, y: 6)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityLabel(title)

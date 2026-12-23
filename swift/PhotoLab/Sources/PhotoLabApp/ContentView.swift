@@ -413,7 +413,7 @@ struct ContentView: View {
             }
             if !model.settings.lutName.isEmpty {
                 if LUTStore.load(model.settings.lutName) == nil {
-                    Text("找不到或無法讀取這個 LUT，匯出時不會套用").font(.system(size: 12)).foregroundStyle(.red)
+                    Text("找不到或無法讀取這個 LUT，匯出時不會套用").font(.system(size: 12)).foregroundStyle(Paper.alert)
                 }
                 HStack {
                     Text("強度").font(.system(size: 12))
