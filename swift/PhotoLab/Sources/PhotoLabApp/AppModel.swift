@@ -586,6 +586,13 @@ final class AppModel {
         photos[i].checked.toggle()
     }
 
+    /// Selects the next photo whose export failed, starting again from the first one.
+    func selectNextFailed() {
+        let at = photos.firstIndex { $0.url == selected } ?? -1
+        let failed = photos.indices.filter { photos[$0].mark == .failed }
+        if let i = failed.first(where: { $0 > at }) ?? failed.first { selected = photos[i].url }
+    }
+
     func reveal(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
 
     // MARK: presets

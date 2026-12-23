@@ -834,6 +834,10 @@ struct ContentView: View {
             }
             .fixedSize()
             Spacer()
+            if !model.exporting, model.photos.contains(where: { $0.mark == .failed }) {
+                Button("看失敗的照片") { model.selectNextFailed() }.buttonStyle(PaperButtonStyle(compact: true))
+                    .help("跳到下一張匯出失敗的照片")
+            }
             if let dir = model.lastExportDir, !model.exporting {
                 Button { model.reveal(dir) } label: { Label("在 Finder 顯示", systemImage: "folder") }
                     .buttonStyle(PaperButtonStyle(compact: true))
