@@ -219,6 +219,7 @@ final class AppModel {
     private var loadTask: Task<Void, Never>?
     private var exportTask: Task<Void, Never>?
     private var listTask: Task<Void, Never>?
+    private var thumbTask: Task<Void, Never>?
     private var checkedState: [URL: Bool] = [:]
     let resources = AppPaths.resources()
 
@@ -456,8 +457,10 @@ final class AppModel {
 
     private func loadThumbs() {
         let urls = photos.map(\.url)
-        Task.detached(priority: .utility) { [weak self] in
+        thumbTask?.cancel()
+        thumbTask = Task.detached(priority: .utility) { [weak self] in
             for url in urls {
+                if Task.isCancelled { return }
                 guard let cg = ThumbCache.thumbnail(for: url, maxEdge: 360) else { continue }
                 let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
                 guard let model = self else { return }
