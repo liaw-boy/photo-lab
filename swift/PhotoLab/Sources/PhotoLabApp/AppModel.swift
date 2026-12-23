@@ -381,6 +381,14 @@ final class AppModel {
         if view == .imported { view = .all } else { reloadPhotos() }
     }
 
+    /// 復原移除 in the source manager.
+    func restoreSources(folders f: [URL], imported i: [URL]) {
+        folders = f
+        imported = i
+        refreshCounts()
+        reloadPhotos()
+    }
+
     func clearMissing() {
         folders = folders.filter { FileManager.default.fileExists(atPath: $0.path) }
         imported = imported.filter { FileManager.default.fileExists(atPath: $0.path) }

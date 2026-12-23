@@ -4,6 +4,8 @@ import SwiftUI
 struct SourceManagerView: View {
     @Bindable var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    /// The list before the last removal, for 復原移除.
+    @State private var before: (folders: [URL], imported: [URL])?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Paper.gap) {
@@ -19,21 +21,29 @@ struct SourceManagerView: View {
                             exported: model.exportedCounts[f],
                             active: model.view == .folder(f),
                             missing: !FileManager.default.fileExists(atPath: f.path),
-                            select: { model.view = .folder(f) }, remove: { model.removeFolder(f) })
+                            select: { model.view = .folder(f) }, remove: { removing { model.removeFolder(f) } })
                     }
                     if !model.imported.isEmpty {
                         row(title: "已匯入", subtitle: "單獨匯入的照片", count: model.importedCount ?? model.imported.count,
                             exported: model.importedExported,
                             active: model.view == .imported, select: { model.view = .imported },
-                            remove: { model.clearImported() })
+                            remove: { removing { model.clearImported() } })
                     }
                 }
             }
             .frame(minHeight: 220)
             HStack {
-                Button("＋ 資料夾") { model.chooseFolder() }.buttonStyle(PaperButtonStyle(compact: true)).disabled(model.busy)
-                Button("＋ 照片") { model.choosePhotos() }.buttonStyle(PaperButtonStyle(compact: true)).disabled(model.busy)
-                Button("清除失效項目") { model.clearMissing() }.buttonStyle(PaperButtonStyle(compact: true))
+                Button("＋ 資料夾") { before = nil; model.chooseFolder() }.buttonStyle(PaperButtonStyle(compact: true)).disabled(model.busy)
+                Button("＋ 照片") { before = nil; model.choosePhotos() }.buttonStyle(PaperButtonStyle(compact: true)).disabled(model.busy)
+                Button("清除失效項目") { removing { model.clearMissing() } }.buttonStyle(PaperButtonStyle(compact: true))
+                    .help("從清單拿掉找不到的資料夾與照片（例如外接硬碟沒有接上）")
+                if let b = before {
+                    Button("復原移除") {
+                        before = nil
+                        model.restoreSources(folders: b.folders, imported: b.imported)
+                    }
+                    .buttonStyle(PaperButtonStyle(compact: true))
+                }
                 Spacer()
                 Button("完成") { dismiss() }.buttonStyle(PaperButtonStyle(filled: true, compact: true))
                     .keyboardShortcut(.defaultAction)
@@ -45,6 +55,12 @@ struct SourceManagerView: View {
         .onExitCommand { dismiss() }
         .onAppear { model.countsShowExported = true; model.refreshCounts() }
         .onDisappear { model.countsShowExported = false }
+    }
+
+    private func removing(_ change: () -> Void) {
+        let old = (folders: model.folders, imported: model.imported)
+        change()
+        if old.folders != model.folders || old.imported != model.imported { before = old }
     }
 
     private func row(title: String, subtitle: String, count: Int?, exported: Int? = nil, active: Bool,
