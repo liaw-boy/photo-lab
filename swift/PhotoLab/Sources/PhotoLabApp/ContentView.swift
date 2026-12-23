@@ -821,6 +821,7 @@ struct ContentView: View {
                 .font(.system(size: 13, weight: .bold)).lineLimit(1).fixedSize()
             Spacer()
             Text(model.status).font(.system(size: 12)).foregroundStyle(Paper.muted).lineLimit(1).truncationMode(.middle)
+                .help(model.status)
             if let dir = model.lastExportDir, !model.exporting {
                 Button { model.reveal(dir) } label: { Label("在 Finder 顯示", systemImage: "folder") }
                     .buttonStyle(PaperButtonStyle(compact: true))
