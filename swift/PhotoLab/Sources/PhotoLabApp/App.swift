@@ -11,7 +11,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = Updater.shared                              // starts the daily update check (packaged app only)
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    static weak var model: AppModel?
+
+    /// Closing the window does not cut an export short; the Dock icon brings the window back.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        Self.model?.exporting != true
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard Self.model?.exporting == true else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "匯出還沒完成"
+        alert.informativeText = "現在結束的話，還沒輪到的照片不會匯出；已完成的檔案會保留。"
+        alert.addButton(withTitle: "繼續匯出")
+        alert.addButton(withTitle: "結束").hasDestructiveAction = true
+        return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
+    }
 }
 
 @main
@@ -52,7 +67,7 @@ struct PhotoLabApp: App {
         WindowGroup("Photo_Lab") {
             ContentView(model: model)
                 .preferredColorScheme(scheme)
-                .onAppear { openLaunchArguments() }
+                .onAppear { AppDelegate.model = model; openLaunchArguments() }
         }
         .defaultSize(width: 1380, height: 880)
         .commands {
