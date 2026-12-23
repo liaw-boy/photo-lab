@@ -894,7 +894,7 @@ final class AppModel {
                 model.previewSource = img
                 model.previewSourceEdge = edge
                 model.previewInfo = info
-                model.previewNote = img == nil ? "讀不到這張照片" : ""
+                model.previewNote = img == nil ? "讀不到這張照片：檔案可能已損壞、被移走，或格式不支援" : ""
                 model.schedulePreview()
             }
         }
