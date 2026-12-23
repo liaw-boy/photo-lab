@@ -30,6 +30,8 @@ enum Paper {
     static let pad: CGFloat = 12            // card padding
     static let controlHeight: CGFloat = 30
     static let compactHeight: CGFloat = 26
+    static let mark = Font.system(size: 10, weight: .bold)      // chevrons, ticks, crosses
+    static let glyph = Font.system(size: 11)                    // icons beside text
 }
 
 struct PaperCard<Content: View>: View {
@@ -109,7 +111,7 @@ struct PaperCheckboxStyle: ToggleStyle {
                         .fill(configuration.isOn ? Paper.ink : Paper.surface)
                     RoundedRectangle(cornerRadius: 4.5).stroke(Paper.ink, lineWidth: Paper.line)
                     if configuration.isOn {
-                        Image(systemName: "checkmark").font(.system(size: 9.5, weight: .heavy)).foregroundStyle(Paper.onInk)
+                        Image(systemName: "checkmark").font(Paper.mark).foregroundStyle(Paper.onInk)
                     }
                 }
                 .frame(width: 17, height: 17)
@@ -420,7 +422,7 @@ struct PaperDropdown<Label: View>: View {
             HStack(spacing: 6) {
                 label
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                Image(systemName: "chevron.down").font(Paper.mark)
                     .rotationEffect(.degrees(open ? 180 : 0))
             }
             .contentShape(Rectangle())
@@ -478,7 +480,7 @@ struct PaperDropdown<Label: View>: View {
         case .item:
             Button { pick(i) } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).opacity(e.checked ? 1 : 0)
+                    Image(systemName: "checkmark").font(Paper.mark).opacity(e.checked ? 1 : 0)
                     Text(e.label).lineLimit(1)
                     Spacer(minLength: 0)
                 }

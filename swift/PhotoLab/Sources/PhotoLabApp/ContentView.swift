@@ -239,8 +239,8 @@ struct ContentView: View {
                 HStack(spacing: 6) {
                     Text(outputSummary).lineLimit(1).truncationMode(.middle).foregroundStyle(Paper.muted)
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
-                        .rotationEffect(.degrees(outputOpen ? 180 : 0))
+                    Image(systemName: "chevron.right").font(Paper.mark)
+                        .rotationEffect(.degrees(outputOpen ? 90 : 0))
                 }
                 .contentShape(Rectangle())
             }
@@ -542,7 +542,7 @@ struct ContentView: View {
         return Button(action: action) {
             HStack(spacing: 8) {
                 if !opens {
-                    Image(systemName: on ? "largecircle.fill.circle" : "circle").font(.system(size: 11))
+                    Image(systemName: on ? "largecircle.fill.circle" : "circle").font(Paper.glyph)
                         .foregroundStyle(on ? Paper.ink : Paper.muted)
                 }
                 if let swatch {
@@ -552,7 +552,7 @@ struct ContentView: View {
                 Text(title).fontWeight(on ? .semibold : .regular).lineLimit(1)
                 Spacer()
                 Text(detail).font(.system(size: 12)).foregroundStyle(Paper.muted)
-                if opens { Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Paper.muted) }
+                if opens { Image(systemName: "chevron.right").font(Paper.mark).foregroundStyle(Paper.muted) }
             }
             .padding(.horizontal, 10).frame(height: swatch == nil ? 30 : 40)
             .contentShape(Rectangle())
@@ -608,7 +608,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Button { withAnimation(.easeInOut(duration: 0.18)) { advancedOpen.toggle() } } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
+                            Image(systemName: "chevron.right").font(Paper.mark)
                                 .rotationEffect(.degrees(advancedOpen ? 90 : 0))
                             Text(advancedOpen ? "進階" : "進階（字體、顏色、大小…）")
                                 .font(.system(size: 13, weight: .semibold))
@@ -754,10 +754,10 @@ struct ContentView: View {
         }
             // below the photo, not over it: a floating bar hid the footer being checked
             HStack {
-                Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+                Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward").frame(width: 14) }
                     .buttonStyle(PaperButtonStyle(compact: true)).accessibilityLabel("復原").help("復原設定（⌘Z）")
                     .disabled(!model.canUndo)
-                Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward") }
+                Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward").frame(width: 14) }
                     .buttonStyle(PaperButtonStyle(compact: true)).accessibilityLabel("重做").help("重做（⇧⌘Z）")
                     .disabled(!model.canRedo)
                 Text(model.selected?.lastPathComponent ?? "").font(.system(size: 12)).foregroundStyle(Paper.muted)
@@ -789,7 +789,7 @@ struct ContentView: View {
 
     private var zoomBar: some View {
         HStack(spacing: 8) {
-            Button { model.zoom = max(1, model.zoom / 1.25) } label: { Image(systemName: "minus") }
+            Button { model.zoom = max(1, model.zoom / 1.25) } label: { Image(systemName: "minus").frame(width: 14) }
                 .buttonStyle(PaperButtonStyle(compact: true)).accessibilityLabel("縮小").help("縮小（⌘−）")
                 .disabled(model.zoom <= 1)
             PaperSlider(value: Binding(get: { log2(model.zoom) },
@@ -797,7 +797,7 @@ struct ContentView: View {
                         range: 0...log2(6), step: 0.25, label: "縮放",
                         valueText: "\(Int((model.zoom * 100).rounded()))%")
                 .frame(width: 90)
-            Button { model.zoom = min(6, model.zoom * 1.25) } label: { Image(systemName: "plus") }
+            Button { model.zoom = min(6, model.zoom * 1.25) } label: { Image(systemName: "plus").frame(width: 14) }
                 .buttonStyle(PaperButtonStyle(compact: true)).accessibilityLabel("放大").help("放大（⌘＋）")
                 .disabled(model.zoom >= 6)
             Text("\(Int((model.zoom * 100).rounded()))%").font(.system(size: 12)).monospacedDigit().frame(width: 44)

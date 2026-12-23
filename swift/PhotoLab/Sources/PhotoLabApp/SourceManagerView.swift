@@ -33,8 +33,8 @@ struct SourceManagerView: View {
             }
             .frame(minHeight: 220)
             HStack {
-                Button("＋ 資料夾") { before = nil; model.chooseFolder() }.buttonStyle(PaperButtonStyle(compact: true)).disabled(model.busy)
-                Button("＋ 照片") { before = nil; model.choosePhotos() }.buttonStyle(PaperButtonStyle(compact: true)).disabled(model.busy)
+                Button { before = nil; model.chooseFolder() } label: { Label("加入資料夾", systemImage: "plus") }.buttonStyle(PaperButtonStyle(compact: true)).disabled(model.busy)
+                Button { before = nil; model.choosePhotos() } label: { Label("匯入照片", systemImage: "plus") }.buttonStyle(PaperButtonStyle(compact: true)).disabled(model.busy)
                 Button("清除失效項目") { removing { model.clearMissing() } }.buttonStyle(PaperButtonStyle(compact: true))
                     .help("從清單拿掉找不到的資料夾與照片（例如外接硬碟沒有接上）")
                 if let b = before {
@@ -69,7 +69,7 @@ struct SourceManagerView: View {
         HStack(spacing: 10) {
             Button(action: select) {
                 HStack(spacing: 10) {
-                    Image(systemName: active ? "largecircle.fill.circle" : "circle").accessibilityHidden(true)
+                    Image(systemName: active ? "largecircle.fill.circle" : "circle").font(Paper.glyph).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title).font(.system(size: 13, weight: .semibold))
                         Text(missing ? "找不到這個資料夾" : subtitle).font(.system(size: 11))
