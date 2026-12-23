@@ -45,7 +45,8 @@ public enum OutputSignature {
            let props = CGImageSourceCopyPropertiesAtIndex(src, 0, options) as? [CFString: Any] {
             let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
             let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
-            if let taken = exif[kCGImagePropertyExifDateTimeOriginal] as? String, !taken.isEmpty {
+            if let taken = exif[kCGImagePropertyExifDateTimeOriginal] as? String,
+               taken.contains(where: { "123456789".contains($0) }) {       // a camera with no clock set writes zeros
                 let sub = exif[kCGImagePropertyExifSubsecTimeOriginal] as? String ?? ""
                 let model = tiff[kCGImagePropertyTIFFModel] as? String ?? ""
                 let serial = exif[kCGImagePropertyExifBodySerialNumber] as? String ?? ""

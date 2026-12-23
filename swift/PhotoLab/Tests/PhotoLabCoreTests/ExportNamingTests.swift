@@ -261,4 +261,24 @@ final class ExportNamingTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted(),
                        ["a_ig-2.jpg", "a_ig-3.jpg"], "no temp file left")
     }
+
+    /// A camera whose clock was never set: same-named photos of two folders must not overwrite each other's output.
+    func testZeroCaptureTimeIsNoCaptureTime() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("photolab-clock-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func id(_ folder: String, _ taken: String) throws -> String {
+            let d = dir.appendingPathComponent(folder), url = d.appendingPathComponent("IMG_1.jpg")
+            try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+            let ctx = try XCTUnwrap(CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            let dest = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil))
+            let exif = [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: taken]]
+            CGImageDestinationAddImage(dest, try XCTUnwrap(ctx.makeImage()), exif as CFDictionary)
+            XCTAssertTrue(CGImageDestinationFinalize(dest))
+            return OutputSignature.sourceID(for: url, key: key)
+        }
+        XCTAssertNotEqual(try id("a", "0000:00:00 00:00:00"), try id("b", "0000:00:00 00:00:00"))
+        XCTAssertEqual(try id("a", "2026:01:02 03:04:05"), try id("b", "2026:01:02 03:04:05"))
+    }
 }
