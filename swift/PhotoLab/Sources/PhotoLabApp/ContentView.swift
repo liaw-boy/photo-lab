@@ -485,6 +485,7 @@ struct ContentView: View {
                         ForEach(film.variants, id: \.name) { v in
                             Button(v.label) { model.settings.lutName = v.name }
                                 .buttonStyle(PaperButtonStyle(filled: v.name == model.settings.lutName, compact: true))
+                                .accessibilityAddTraits(v.name == model.settings.lutName ? .isSelected : [])
                                 .help("曝光／色溫變化：− 較暗、+ 較亮，冷／暖為色調")
                         }
                     }
@@ -584,6 +585,7 @@ struct ContentView: View {
                     ForEach(Presets.footerLooks, id: \.name) { look in
                         Button(look.name) { model.applyLook(look.name) }
                             .buttonStyle(PaperButtonStyle(filled: activeLook == look.name, compact: true))
+                            .accessibilityAddTraits(activeLook == look.name ? .isSelected : [])
                     }
                 }
                 Button { openWindow(id: "style-editor") } label: {
@@ -610,6 +612,7 @@ struct ContentView: View {
                         .contentShape(Rectangle())      // the whole row is the hit area, not only the arrow
                     }
                     .buttonStyle(.plain)
+                    .accessibilityValue(advancedOpen ? "已展開" : "已收合")
                     if advancedOpen { advancedControls }
                 }
             }
@@ -849,7 +852,13 @@ struct ContentView: View {
             .overlay(Rectangle().fill(Paper.ink.opacity(0.15)).frame(height: 1).padding(.horizontal, Paper.gap + 2))
             .overlay(Capsule().fill(Paper.ink.opacity(0.35)).frame(width: 44, height: 5)
                 .padding(.horizontal, 6).background(Paper.bg))
-            .accessibilityLabel("調整縮圖列高度")
+            .accessibilityElement()
+            .accessibilityLabel("縮圖列高度")
+            .accessibilityValue("\(Int(model.thumbHeight))")
+            .accessibilityAdjustableAction { d in
+                let h = model.thumbHeight + (d == .increment ? 10 : -10)
+                model.thumbHeight = min(AppModel.thumbRange.upperBound, max(AppModel.thumbRange.lowerBound, h))
+            }
             .contentShape(Rectangle())
             .onHover { inside in if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() } }
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
@@ -957,6 +966,7 @@ struct ThumbTile: View {
         .accessibilityLabel(item.name + (item.checked ? "，已勾選" : "") + (item.unreadable ? "，讀不到" : "") + (markText.isEmpty ? "" : "，\(markText)"))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { select() }
+        .accessibilityAction(named: item.checked ? "取消勾選" : "勾選") { item.checked.toggle() }
     }
 
     private var thumbnail: some View {

@@ -161,6 +161,7 @@ struct RatioTile: View {
             .modifier(PaperHover(active: !selected, radius: 10))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
