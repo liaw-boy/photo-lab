@@ -131,11 +131,11 @@ struct ContentView: View {
     }
 
     private func overwriteMessage(_ p: OverwritePrompt) -> String {
-        var t = "有 \(p.existing) 張照片在輸出資料夾裡已有上次的輸出。"
-        t += p.different > 0 ? "其中 \(p.different) 張是用不同的設定做的，或沒有完整寫完。" : "它們的設定與現在相同。"
+        var t = "有 \(p.existing) 張照片已經匯出到這個資料夾過。"
+        t += p.different > 0 ? "其中 \(p.different) 張當時的設定和現在不同，或沒有寫完。" : "當時的設定和現在相同。"
         if p.numbered > 0 { t += "\n另有 \(p.numbered) 張的檔名已被其他檔案使用，會存成 -2、-3…（不會蓋掉它們）。" }
         if p.legacy > 0 { t += "\n其中 \(p.legacy) 張是 1.2 以前的輸出，只能依檔名判斷是否為同一張照片。" }
-        return t + "\n要自動改名（另存為 -2、-3…）、覆蓋，還是略過這些照片上次的輸出？"
+        return t + "\n\n自動改名會另存成 -2、-3…，舊檔保留；覆蓋會換掉舊檔。"
     }
 
     // MARK: left panel
