@@ -854,7 +854,7 @@ struct ContentView: View {
                 Button("停止") { model.stopExport() }.buttonStyle(PaperButtonStyle(compact: true))
             }
             Button(model.allChecked ? "取消全選" : "全選") { model.toggleAll() }
-                .buttonStyle(PaperButtonStyle(compact: true)).disabled(model.photos.isEmpty)
+                .buttonStyle(PaperButtonStyle(compact: true)).disabled(model.photos.isEmpty || model.busy)
             Button { model.export() } label: { Label(model.checkedCount == 0 ? "匯出勾選的照片" : "匯出 \(model.checkedCount) 張", systemImage: "square.and.arrow.up") }
                 .buttonStyle(PaperButtonStyle(filled: true))
                 .help(model.outputDir.map { "匯出到 \($0.path)（⌘E）" } ?? "匯出勾選的照片；會先請你選輸出資料夾（⌘E）")
