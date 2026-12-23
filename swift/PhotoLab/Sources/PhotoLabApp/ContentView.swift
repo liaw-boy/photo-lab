@@ -51,7 +51,7 @@ struct ContentView: View {
         .toggleStyle(PaperCheckboxStyle())
         .onChange(of: showSavePreset) { _, open in model.namingPreset = open }
         .onChange(of: dialogOpen) { _, open in model.dialogOpen = open }
-        .sheet(isPresented: $showSources) { SourceManagerView(model: model) }
+        .sheet(isPresented: $showSources) { SourceManagerView(model: model).respectReduceMotion() }
         .dropDestination(for: URL.self) { urls, _ in
             let files = urls.filter(\.isFileURL)
             guard !files.isEmpty, !model.busy, !dialogOpen else { return false }
@@ -71,6 +71,7 @@ struct ContentView: View {
                     .allowsHitTesting(false)
             }
         }
+        .animation(Paper.quick, value: dropTargeted)
     }
 
     private var presetDialogs: some View {
@@ -184,14 +185,24 @@ struct ContentView: View {
             .padding(.bottom, 0)
             presetCard
             PaperSegmented(options: [("邊框與資訊", false), ("底片風格", true)], selection: $lutMode)
-            if lutMode {
-                lutPanel
-            } else {
-                frameCard
-                footerCard
+            Group {
+                if lutMode {
+                    lutPanel
+                } else {
+                    frameCard
+                    footerCard
+                }
             }
+            .transition(Paper.swap)
             outputCard
         }
+        .animation(Paper.smooth, value: panelState)
+    }
+
+    /// What decides which controls the panel shows; a slider or a look changes none of it.
+    private var panelState: [String] {
+        ["\(lutMode)", "\(model.settings.footerOn)", "\(model.settings.rounded)", lutCategory ?? "", lutSub ?? "",
+         "\(model.settings.lutName.isEmpty)", "\(model.lutDownload != nil)"]
     }
 
     private var presetCard: some View {
@@ -235,7 +246,7 @@ struct ContentView: View {
     /// Set once, rarely touched: folded to a one-line summary unless opened.
     private var outputCard: some View {
         PaperCard(title: "匯出設定", symbol: "square.and.arrow.up") {
-            Button { withAnimation(.easeOut(duration: 0.15)) { outputOpen.toggle() } } label: {
+            Button { withAnimation(Paper.smooth) { outputOpen.toggle() } } label: {
                 HStack(spacing: 6) {
                     Text(outputSummary).lineLimit(1).truncationMode(.middle).foregroundStyle(Paper.muted)
                     Spacer(minLength: 0)
@@ -336,17 +347,17 @@ struct ContentView: View {
                               systemImage: "chevron.left")
                     }
                     .buttonStyle(.plain).foregroundStyle(Paper.muted).font(.system(size: 12))
-                    if id == "mine" { lutMineList } else if let c = lutGroups.first(where: { $0.id == id }) {
+                    if id == "mine" { lutMineList.transition(Paper.swap) } else if let c = lutGroups.first(where: { $0.id == id }) {
                         let subs = LUTPack.subgroups(of: c, installed: model.lutInstalled)
                         if subs.count > 1, lutSub == nil {
-                            lutSubList(subs)
+                            lutSubList(subs).transition(Paper.swap)
                         } else {
                             let shown = subs.first { $0.id == lutSub } ?? c
-                            lutFilmList(shown)
+                            lutFilmList(shown).transition(Paper.swap)
                         }
                     }
                 } else {
-                    lutCategoryList
+                    lutCategoryList.transition(Paper.swap)
                 }
             }
             .task(id: "\(swatchNames)|\(model.selected?.path ?? "")|\(model.photos.first { $0.url == model.selected }?.thumb != nil)") {
@@ -560,6 +571,7 @@ struct ContentView: View {
             .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius)
                 .stroke(Paper.ink.opacity(keyed ? 1 : 0.2), lineWidth: keyed ? Paper.line : 0.5))
             .modifier(PaperHover(active: !on))
+            .animation(Paper.quick, value: on)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -606,7 +618,7 @@ struct ContentView: View {
                 PaperMenu(title: "日期格式", options: Settings.dateFormats, selection: $model.settings.dateFormat)
                     .disabled(model.settings.layout == "logo")
                 VStack(alignment: .leading, spacing: 8) {
-                    Button { withAnimation(.easeInOut(duration: 0.18)) { advancedOpen.toggle() } } label: {
+                    Button { withAnimation(Paper.smooth) { advancedOpen.toggle() } } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "chevron.right").font(Paper.mark)
                                 .rotationEffect(.degrees(advancedOpen ? 90 : 0))
@@ -718,9 +730,13 @@ struct ContentView: View {
                 RoundedRectangle(cornerRadius: Paper.radius).fill(Paper.canvas)
                 if let img = model.preview {
                     ScrollView([.horizontal, .vertical], showsIndicators: model.zoom > 1.01) {
-                        Image(nsImage: img).interpolation(.high).antialiased(true)
-                            .frame(minWidth: geo.size.width - 4, minHeight: geo.size.height - 4)
-                            .scaleEffect(pinch)
+                        ZStack {
+                            Image(nsImage: img).interpolation(.high).antialiased(true)
+                                .id(model.previewKey).transition(.opacity)
+                        }
+                        .animation(Paper.quick, value: model.previewKey)
+                        .frame(minWidth: geo.size.width - 4, minHeight: geo.size.height - 4)
+                        .scaleEffect(pinch)
                     }
                     .defaultScrollAnchor(.center)
                     .gesture(MagnifyGesture()
@@ -849,7 +865,8 @@ struct ContentView: View {
             }
             if model.exporting {
                 Capsule().fill(Paper.fill).frame(width: 120, height: 6)
-                    .overlay(alignment: .leading) { Capsule().fill(Paper.ink).frame(width: 120 * model.progress, height: 6) }
+                    .overlay(alignment: .leading) { Capsule().fill(Paper.ink).frame(width: 120 * model.progress, height: 6)
+                        .animation(Paper.smooth, value: model.progress) }
                     .overlay(Capsule().stroke(Paper.ink.opacity(0.6), lineWidth: Paper.thin))
                     .accessibilityElement().accessibilityLabel("匯出進度")
                     .accessibilityValue("\(Int(model.progress * 100))%")
@@ -862,6 +879,7 @@ struct ContentView: View {
                 .help(model.outputDir.map { "匯出到 \($0.path)（⌘E）" } ?? "匯出勾選的照片；會先請你選輸出資料夾（⌘E）")
                 .disabled(model.exporting || model.planning || model.checkedCount == 0)
         }
+        .animation(Paper.quick, value: model.exporting)
     }
 
     /// Drag this bar up / down to resize the strip; the thumbnails scale with it (56...180 pt high, remembered).
@@ -913,7 +931,7 @@ struct ContentView: View {
         }
         .onChange(of: model.selected) { _, u in            // keep the picked photo in view (← → walk off screen)
             guard let u else { return }
-            withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(u) }
+            withAnimation(Paper.quick) { proxy.scrollTo(u) }
         }
         }
         .frame(height: h + 12 + 20 + 6)                          // picture + ring room + file name + a little air
@@ -983,6 +1001,7 @@ struct ThumbTile: View {
                     RoundedRectangle(cornerRadius: 12)
                         .strokeBorder(Paper.ink, lineWidth: focused ? 3 : 2)
                         .opacity(isSelected ? 1 : 0)
+                        .animation(Paper.quick, value: isSelected)
                 )
             Text(folderHint.map { "\($0)/\(item.name)" } ?? item.name)
                 .font(.system(size: 11)).lineLimit(1).truncationMode(.head).frame(width: width)
@@ -1022,8 +1041,10 @@ struct ThumbTile: View {
                 Text(markText).font(.system(size: 10, weight: .bold)).foregroundStyle(Paper.onInk)
                     .padding(.horizontal, 6).padding(.vertical, 2).background(Paper.ink, in: Capsule())
                     .padding(6)
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
         }
+        .animation(Paper.quick, value: item.mark)
     }
 
     private var markText: String {

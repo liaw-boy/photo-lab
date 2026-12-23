@@ -30,6 +30,8 @@ struct SourceManagerView: View {
                             remove: { removing { model.clearImported() } })
                     }
                 }
+                .animation(Paper.smooth, value: model.folders)
+                .animation(Paper.smooth, value: model.imported.isEmpty)
             }
             .frame(minHeight: 220)
             HStack {

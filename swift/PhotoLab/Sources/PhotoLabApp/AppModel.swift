@@ -186,6 +186,8 @@ final class AppModel {
     private(set) var sourceKey = Data()
     private let sourceIDs = SourceIDCache()
     var preview: NSImage?
+    /// Which photo, and with or without the film look, `preview` shows: only a change of this fades, edits do not.
+    private(set) var previewKey = ""
     private static let emptyNote = "還沒有照片：把資料夾或照片拖進這個視窗，或用下面的按鈕加入"
     static let loadingNote = "載入中…"
     var previewNote = AppModel.loadingNote
@@ -215,6 +217,7 @@ final class AppModel {
     private var saveTask: Task<Void, Never>?
     private var keepStateFile = false
     private var previewSource: CGImage?
+    private var previewURL: URL?            // the photo of `previewSource`
     private(set) var previewInfo = PhotoInfo.sample
     private var previewTask: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
@@ -900,6 +903,7 @@ final class AppModel {
             await MainActor.run {
                 guard !Task.isCancelled, model.selected == url else { return }
                 model.previewSource = img
+                model.previewURL = url
                 model.previewSourceEdge = edge
                 model.previewInfo = info
                 model.previewNote = img == nil ? "讀不到這張照片：檔案可能已損壞、被移走，或格式不支援" : ""
@@ -912,6 +916,7 @@ final class AppModel {
         previewTask?.cancel()
         guard let src = previewSource else { preview = nil; return }
         let s = settings, info = previewInfo, res = resources
+        let key = (previewURL?.path ?? "") + (showOriginal ? "|original" : "")
         let options = showOriginal ? s.renderOptions(lut: nil) : s.renderOptions
         let target = CGSize(width: previewTarget.width * zoom, height: previewTarget.height * zoom)
         let scale = max(1, NSScreen.main?.backingScaleFactor ?? 2)
@@ -926,7 +931,7 @@ final class AppModel {
             let img = NSImage(cgImage: out, size: NSSize(width: Double(out.width) / scale,
                                                          height: Double(out.height) / scale))
             guard let model = self else { return }
-            await MainActor.run { if !Task.isCancelled { model.preview = img } }
+            await MainActor.run { if !Task.isCancelled { model.preview = img; model.previewKey = key } }
         }
     }
 

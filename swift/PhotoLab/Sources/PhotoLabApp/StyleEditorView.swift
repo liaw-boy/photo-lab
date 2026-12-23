@@ -281,6 +281,7 @@ struct StyleEditorView: View {
             let key = "\(s.block):\(s.line)"
             if on { endTarget = key } else if endTarget == key { endTarget = nil }
         }
+        .animation(Paper.quick, value: on)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(blockTitles[s.block] ?? "")第 \(s.line + 1) 行")
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
@@ -385,7 +386,7 @@ struct StyleEditorView: View {
         var new = old
         let ok = op(&new)
         if ok && new != old {       // a refused or pointless drop must not turn a built-in style into a custom one
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { model.editStyle { $0 = new } }
+            withAnimation(Paper.smooth) { model.editStyle { $0 = new } }
         }
         selection = nil
         dropTarget = nil

@@ -30,6 +30,10 @@ enum Paper {
     static let pad: CGFloat = 12            // card padding
     static let controlHeight: CGFloat = 30
     static let compactHeight: CGFloat = 26
+    static let quick = Animation.easeOut(duration: 0.15)      // selection, photos, dialogs, marks
+    static let smooth = Animation.easeInOut(duration: 0.22)   // things that move or change size
+    /// For content that takes the place of other content: no moment with both texts on top of each other.
+    nonisolated(unsafe) static let swap = AnyTransition.asymmetric(insertion: .opacity, removal: .identity)
     static let mark = Font.system(size: 10, weight: .bold)      // chevrons, ticks, crosses
     static let glyph = Font.system(size: 11)                    // icons beside text
 }
@@ -50,6 +54,7 @@ struct PaperCard<Content: View>: View {
         .padding(Paper.pad)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Paper.surface, in: RoundedRectangle(cornerRadius: Paper.radius))
+        .clipShape(RoundedRectangle(cornerRadius: Paper.radius))         // while the card grows its content is already full size
         .overlay(RoundedRectangle(cornerRadius: Paper.radius).stroke(Paper.ink, lineWidth: Paper.line))
     }
 }
@@ -94,6 +99,7 @@ struct PaperButtonStyle: ButtonStyle {
                             in: RoundedRectangle(cornerRadius: Paper.controlRadius))
                 .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink, lineWidth: Paper.thin))
                 .opacity(!enabled ? 0.4 : configuration.isPressed ? 0.85 : 1)
+                .animation(Paper.quick, value: style.filled)
                 .onHover { hover = $0 }
         }
     }
@@ -139,7 +145,7 @@ struct PaperSwitchStyle: ToggleStyle {
                         .frame(width: 16, height: 16).padding(.horizontal, 3)
                 }
                 .frame(width: 36, height: 22)
-                .animation(.easeOut(duration: 0.12), value: configuration.isOn)
+                .animation(Paper.quick, value: configuration.isOn)
                 configuration.label
             }
             .contentShape(Rectangle())
@@ -167,6 +173,7 @@ struct RatioTile: View {
             .background(selected ? Paper.ink : Paper.fill, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Paper.ink, lineWidth: Paper.thin))
             .modifier(PaperHover(active: !selected, radius: 10))
+            .animation(Paper.quick, value: selected)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -207,7 +214,7 @@ struct RatioGlyph: View {
     }
 }
 
-/// Segmented control in the macOS manner: a grey track with a surface thumb that slides (spring) to the chosen segment.
+/// Segmented control in the macOS manner: a grey track with a surface thumb that slides to the chosen segment.
 struct PaperSegmented<Value: Hashable>: View {
     let options: [(label: String, value: Value)]
     @Binding var selection: Value
@@ -221,7 +228,7 @@ struct PaperSegmented<Value: Hashable>: View {
                 let on = o.value == selection
                 Button {
                     guard !on else { return }
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) { selection = o.value }
+                    withAnimation(Paper.smooth) { selection = o.value }
                 } label: {
                     Text(o.label)
                         .font(.system(size: 13, weight: on ? .semibold : .regular))
@@ -423,7 +430,7 @@ struct PaperDropdown<Label: View>: View {
                 label
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.down").font(Paper.mark)
-                    .rotationEffect(.degrees(open ? 180 : 0))
+                    .rotationEffect(.degrees(open ? 180 : 0)).animation(Paper.quick, value: open)
             }
             .contentShape(Rectangle())
         }
@@ -554,7 +561,7 @@ struct PaperDialogModifier: ViewModifier {
                 }
             }
         }
-        .animation(.easeOut(duration: 0.14), value: isPresented)
+        .animation(Paper.quick, value: isPresented)
     }
 
     private var card: some View {
