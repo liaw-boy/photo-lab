@@ -34,6 +34,11 @@ public struct CubeLUT: Sendable {
         return data
     }
 
+    /// The words of a line; no line has more than four, so one of millions is not cut up to its end.
+    static func fields(_ line: Substring) -> [Substring] {
+        line.split(maxSplits: 5, whereSeparator: { $0 == " " || $0 == "\t" })
+    }
+
     public static func parse(_ data: Data) throws -> CubeLUT {
         guard data.count <= maxFileBytes else { throw ParseError.tooLarge }
         guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
@@ -55,7 +60,7 @@ public struct CubeLUT: Sendable {
 
         func line(_ raw: Substring, _ i: Int) throws {
             let line = raw.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
-            let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
+            let parts = fields(line)
             guard let head = parts.first else { return }
             switch head.uppercased() {
             case "TITLE":
@@ -92,25 +97,30 @@ public struct CubeLUT: Sendable {
 
     /// The photo through the table, mixed with the original by `intensity` (0 = unchanged, 1 = the full look).
     /// The table is read in sRGB, whatever the photo's colour space; the result keeps the photo's space.
-    public func apply(to image: CGImage, intensity: Double) -> CGImage {
+    /// Throws when it cannot be applied: a photo without its look must not count as exported.
+    public func apply(to image: CGImage, intensity: Double) throws -> CGImage {
         let t = min(1, max(0, intensity))
         guard t > 0 else { return image }
         let input = CIImage(cgImage: image)
         guard let srgb = CGColorSpace(name: CGColorSpace.sRGB),
-              let cube = CIFilter(name: "CIColorCubeWithColorSpace") else { return image }
+              let cube = CIFilter(name: "CIColorCubeWithColorSpace") else { throw RenderError.renderFailed }
         cube.setValue(input, forKey: kCIInputImageKey)
         cube.setValue(size, forKey: "inputCubeDimension")
         cube.setValue(rgba.withUnsafeBufferPointer { Data(buffer: $0) }, forKey: "inputCubeData")
         cube.setValue(srgb, forKey: "inputColorSpace")
-        guard var out = cube.outputImage else { return image }
-        if t < 1, let mix = CIFilter(name: "CIDissolveTransition") {
+        guard var out = cube.outputImage else { throw RenderError.renderFailed }
+        if t < 1 {
+            guard let mix = CIFilter(name: "CIDissolveTransition") else { throw RenderError.renderFailed }
             mix.setValue(input, forKey: kCIInputImageKey)
             mix.setValue(out, forKey: kCIInputTargetImageKey)
             mix.setValue(t, forKey: kCIInputTimeKey)
-            out = mix.outputImage ?? out
+            guard let mixed = mix.outputImage else { throw RenderError.renderFailed }
+            out = mixed
         }
         let space = image.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? srgb
-        return Renderer.ciContext.createCGImage(out, from: input.extent, format: .RGBA8, colorSpace: space) ?? image
+        guard let result = Renderer.ciContext.createCGImage(out, from: input.extent, format: .RGBA8, colorSpace: space)
+        else { throw RenderError.renderFailed }
+        return result
     }
 }
 

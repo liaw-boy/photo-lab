@@ -17,11 +17,36 @@ final class OpaqueRGBTests: XCTestCase {
         let data = try Renderer.encodeJPEG(image, quality: 0.95)
         let src = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
         let img = try XCTUnwrap(CGImageSourceCreateImageAtIndex(src, 0, nil))
-        var px = [UInt8](repeating: 0, count: 4)
-        let ctx = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
-        ctx?.draw(img, in: CGRect(x: -img.width / 2, y: -img.height / 2, width: img.width, height: img.height))
-        return px.prefix(3).map(Int.init)
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        ctx.draw(img, in: CGRect(x: -img.width / 2, y: -img.height / 2, width: img.width, height: img.height))
+        let px = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
+        return withExtendedLifetime(ctx) { (0..<3).map { Int(px[$0]) } }
+    }
+
+    /// A look is applied first, the white comes under it: an inverting table must not turn the clear parts black.
+    func testClearPartsStayWhiteUnderALook() throws {
+        var table = "LUT_3D_SIZE 2\n"
+        for b in [1, 0] { for g in [1, 0] { for r in [1, 0] { table += "\(r) \(g) \(b)\n" } } }
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: 60, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 20, height: 40))              // left: white; the rest is clear
+        let photo = try XCTUnwrap(ctx.makeImage())
+        for amount in [1, 0.5] {
+            var o = RenderOptions()
+            o.ratio = .original
+            o.style = .white
+            o.lut = try CubeLUT.parse(Data(table.utf8))
+            o.lutIntensity = amount
+            let out = try Renderer.render(photo, options: o)
+            for v in try centre(out) { XCTAssertEqual(v, 255, accuracy: 2, "clear, \(amount)") }
+            for v in try centre(try XCTUnwrap(out.cropping(to: CGRect(x: 0, y: 0, width: 16, height: 40)))) {
+                XCTAssertLessThan(v, 220, "the white part is inverted, \(amount)")
+            }
+        }
     }
 
     func testOriginalRatioWithoutBorder() throws {

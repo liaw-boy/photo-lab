@@ -744,8 +744,7 @@ final class AppModel {
             ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
             guard let small = ctx.makeImage() else { return [] }
             return todo.compactMap { n in
-                guard let lut = LUTStore.load(n) else { return nil }
-                let out = lut.apply(to: small, intensity: 1)
+                guard let out = try? LUTStore.load(n)?.apply(to: small, intensity: 1) else { return nil }
                 return (n, NSImage(cgImage: out, size: NSSize(width: w, height: h)))
             }
         }.value
@@ -823,24 +822,31 @@ final class AppModel {
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [UTType(filenameExtension: CubeLUT.fileExtension) ?? .data]
         guard panel.runModal() == .OK else { return }
-        let fm = FileManager.default, dir = LUTStore.dir
+        let urls = Array(panel.urls.prefix(200)), dir = LUTStore.dir
+        Task {
+            let (added, bad, existed) = await Task.detached(priority: .userInitiated) { Self.copyLUTs(urls, to: dir) }.value
+            refreshLUTs()
+            if settings.lutName.isEmpty, let first = added.first { settings.lutName = first }
+            var parts = ["加入 \(added.count) 個 LUT"]
+            if existed > 0 { parts.append("\(existed) 個同名已存在（未覆蓋）") }
+            if bad > 0 { parts.append("\(bad) 個不是可用的 3D .cube") }
+            status = parts.joined(separator: "，")
+        }
+    }
+
+    private nonisolated static func copyLUTs(_ urls: [URL], to dir: URL) -> (added: [String], bad: Int, existed: Int) {
+        let fm = FileManager.default
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         var added: [String] = [], bad = 0, existed = 0
-        for url in panel.urls.prefix(200) {
+        for url in urls {
             // write the very bytes that were checked; .withoutOverwriting never replaces a file there
             guard let data = try? CubeLUT.read(url: url), (try? CubeLUT.parse(data)) != nil,
                   let dest = LUTLibrary.url(for: url.lastPathComponent, in: dir) else { bad += 1; continue }
             if fm.fileExists(atPath: dest.path) { existed += 1; continue }
             if (try? data.write(to: dest, options: .withoutOverwriting)) != nil { added.append(dest.lastPathComponent) } else { bad += 1 }
         }
-        refreshLUTs()
-        if settings.lutName.isEmpty, let first = added.first { settings.lutName = first }
-        var parts = ["加入 \(added.count) 個 LUT"]
-        if existed > 0 { parts.append("\(existed) 個同名已存在（未覆蓋）") }
-        if bad > 0 { parts.append("\(bad) 個不是可用的 3D .cube") }
-        status = parts.joined(separator: "，")
+        return (added, bad, existed)
     }
-
 
     func exportStyle() {
         let panel = NSSavePanel()

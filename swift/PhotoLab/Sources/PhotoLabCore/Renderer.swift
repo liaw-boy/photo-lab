@@ -48,10 +48,13 @@ public enum Renderer {
 
     // MARK: rendering
 
+    private static func isOpaqueRGB(_ photo: CGImage) -> Bool {
+        photo.colorSpace?.model == .rgb && [.none, .noneSkipFirst, .noneSkipLast].contains(photo.alphaInfo)
+    }
+
     /// Grey, CMYK and transparent photos as plain RGB, on white (the reference renderer's `_to_rgb`); others as they are.
     static func opaqueRGB(_ photo: CGImage) throws -> CGImage {
-        if photo.colorSpace?.model == .rgb,
-           [.none, .noneSkipFirst, .noneSkipLast].contains(photo.alphaInfo) { return photo }
+        if isOpaqueRGB(photo) { return photo }
         let space = photo.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
         let box = CGRect(x: 0, y: 0, width: photo.width, height: photo.height)
         guard let ctx = CGContext(data: nil, width: photo.width, height: photo.height, bitsPerComponent: 8,
@@ -69,7 +72,10 @@ public enum Renderer {
 
     public static func render(_ photo: CGImage, options o: RenderOptions, footer: FooterSpec? = nil,
                               resources: Resources? = nil) throws -> CGImage {
-        let photo = try opaqueRGB(o.lut.map { $0.apply(to: photo, intensity: o.lutIntensity) } ?? photo)
+        // Core Image hands back a format with alpha for every photo: one that had none before needs no second copy
+        let solid = isOpaqueRGB(photo)
+        let looked = try o.lut.map { try $0.apply(to: photo, intensity: o.lutIntensity) } ?? photo
+        let photo = solid ? looked : try opaqueRGB(looked)
         let w = photo.width, h = photo.height
         let longEdge = max(w, h)
         let space = photo.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
