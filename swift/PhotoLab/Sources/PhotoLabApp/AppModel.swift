@@ -1082,14 +1082,17 @@ final class AppModel {
                     skipped += 1; mark = .skipped
                 } else {
                     do {
-                        let photo = try Renderer.load(url: item.url)
-                        var footer: FooterSpec?
-                        if s.footerOn {
-                            footer = FooterSpec(options: s.footerOptions, info: ExifReader.read(url: item.url),
-                                                resources: res)
+                        // only the finished canvas outlives this: the photo at full size need not wait for the JPEG
+                        let canvas = try autoreleasepool {
+                            let photo = try Renderer.load(url: item.url)
+                            var footer: FooterSpec?
+                            if s.footerOn {
+                                footer = FooterSpec(options: s.footerOptions, info: ExifReader.read(url: item.url),
+                                                    resources: res)
+                            }
+                            return Renderer.fitted(try Renderer.render(photo, options: options, footer: footer,
+                                                                       resources: res), into: s.outputBox)
                         }
-                        let canvas = Renderer.fitted(try Renderer.render(photo, options: options, footer: footer,
-                                                                         resources: res), into: s.outputBox)
                         let sig = OutputSignature.make(source: item.url, settings: fingerprint)
                         let source = entry.source.isEmpty ? cache.id(for: item.url, key: key) : entry.source
                         let exif = s.keepExif

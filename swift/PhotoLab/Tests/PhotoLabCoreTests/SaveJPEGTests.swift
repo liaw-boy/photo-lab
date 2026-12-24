@@ -82,6 +82,25 @@ final class SaveJPEGTests: XCTestCase {
                        "temp files removed")
     }
 
+    /// The encoder reads the picture in strips of 128 rows: every strip must land in its place, the last one too.
+    func testTallPictureKeepsEveryRowInPlace() throws {
+        let w = 20, h = 300
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        for y in 0..<h {                                          // dark at the top, light at the bottom
+            ctx.setFillColor(CGColor(srgbRed: Double(y) / 299, green: Double(y) / 299, blue: Double(y) / 299, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: h - 1 - y, width: w, height: 1))
+        }
+        let url = try scratch().appendingPathComponent("a.jpg")
+        try Renderer.saveJPEG(try XCTUnwrap(ctx.makeImage()), to: url, quality: 0.95)
+        let back = try Renderer.load(url: url)
+        XCTAssertEqual([back.width, back.height], [w, h])
+        ctx.draw(back, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let px = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
+        for y in 0..<h { XCTAssertEqual(Double(px[y * w * 4 + 40]), Double(y) / 299 * 255, accuracy: 4, "row \(y)") }
+    }
+
     /// A JPEG cut off while being written still carries its signature in the header; it must not pass as finished.
     func testSignatureNeedsTheEndMarker() throws {
         let dir = try scratch()
