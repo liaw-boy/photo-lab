@@ -28,6 +28,7 @@ public struct PhotoInfo: Sendable, Equatable {
 
 public enum Text {
     /// Printable text only: control / format characters are dropped, white space collapsed, length capped.
+    /// One character can carry thousands of combining marks: each keeps 16 scalars at most (long Indic ones have 10).
     public static func clean(_ s: String, maxLength: Int = 48) -> String {
         var out = String.UnicodeScalarView()
         for u in s.unicodeScalars {
@@ -37,7 +38,9 @@ public enum Text {
             }
         }
         let collapsed = String(out).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-        return String(collapsed.prefix(maxLength))
+        var short = String.UnicodeScalarView()
+        for c in collapsed.prefix(maxLength) { short.append(contentsOf: c.unicodeScalars.prefix(16)) }
+        return String(short)
     }
 
     /// Python's `"%g" % x`.
