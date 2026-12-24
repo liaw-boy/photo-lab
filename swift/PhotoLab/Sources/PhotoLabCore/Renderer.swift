@@ -80,6 +80,13 @@ public enum Renderer {
         let longEdge = max(w, h)
         let space = photo.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
 
+        var ratio = o.ratio
+        if case .original = ratio { ratio = .even }                       // a styled frame needs a border to live in
+        let thickness = min(50, max(0, o.thickness))
+        let pad = rnd(Double(longEdge) * thickness / padDivisor)
+        // a canvas too large without the footer is refused before the footer is drawn (原始 may need no canvas at all)
+        if case .original = o.ratio {} else { _ = try canvasSize(w + 2 * pad, h + 2 * pad, ratio) }
+
         // footer pieces first: their height decides the size of the strip under the photo
         let baseBand = rnd(Double(longEdge) * 0.075)
         var bandH = baseBand
@@ -87,14 +94,9 @@ public enum Renderer {
         if let footer, let resources {
             bandH = rnd(Double(baseBand) * footer.heightScale)
             let fr = FooterRenderer(spec: footer, resources: resources, space: space, onDark: o.style.isBlur)
-            parts = fr.render(baseBand: baseBand)
+            parts = try fr.render(baseBand: baseBand)
         }
         if case .original = o.ratio, parts == nil, o.style == .white { return photo }
-        var ratio = o.ratio
-        if case .original = ratio { ratio = .even }                       // a styled frame needs a border to live in
-
-        let thickness = min(50, max(0, o.thickness))
-        let pad = rnd(Double(longEdge) * thickness / padDivisor)
         var fh = parts != nil ? bandH : 0
         if let parts {                    // grow the strip when the text block is taller than the default band
             let need = parts.compactMap { $0?.height }.max() ?? 0
@@ -147,7 +149,7 @@ public enum Renderer {
             let target = Double(rw) / Double(rh)
             if Double(cw) / Double(ch) < target { cw = rnd(Double(ch) * target) } else { ch = rnd(Double(cw) / target) }
         }
-        guard fits(cw, ch, limit: maxCanvasPixels) else { throw RenderError.tooLarge }
+        guard fits(cw, ch, limit: maxCanvasPixels) else { throw RenderError.canvasTooLarge }
         return (cw, ch)
     }
 
