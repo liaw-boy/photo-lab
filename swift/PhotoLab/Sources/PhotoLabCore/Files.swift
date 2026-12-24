@@ -31,6 +31,19 @@ public enum Files {
         return u.deletingPathExtension().lastPathComponent + "-\(n)." + u.pathExtension
     }
 
+    /// A list of sources as it was (`old`) without losing what was added since (`current`), at most `limit`: when
+    /// there is no room for all, the later part of `old` stays out.
+    public static func restored(_ old: [URL], current: [URL], limit: Int) -> [URL] {
+        let now = Set(current), before = Set(old)
+        var room = limit - now.count
+        let kept = old.filter { u in
+            if now.contains(u) { return true }
+            room -= 1
+            return room >= 0
+        }
+        return kept + current.filter { !before.contains($0) }
+    }
+
     /// True when the folders are the same or one contains the other.
     public static func conflict(_ a: URL, _ b: URL) -> Bool {
         let x = a.resolvingSymlinksInPath().standardizedFileURL.pathComponents

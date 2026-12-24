@@ -11,9 +11,7 @@ struct PhotoItem: Identifiable, Equatable {
     var checked = true
     var thumb: NSImage?
     var unreadable = false
-    var mark: Mark = .none
-
-    enum Mark { case none, done, failed, skipped }
+    var mark = ExportMark.none
 }
 
 /// Which photos the strip shows.
@@ -45,6 +43,7 @@ struct OverwritePrompt: Identifiable {
     let legacy: Int            // of `existing`: outputs from before 1.2, matched by name only
     let items: [PhotoItem]     // the photos counted above: the answer applies to these, not to a later selection
     let out: URL
+    let settings: Settings     // as they were when 匯出 was pressed
 }
 
 /// What an export does with an output file that already exists (Lightroom's 既有檔案).
@@ -166,6 +165,7 @@ final class AppModel {
         didSet {
             guard outputDir != oldValue else { return }
             for i in photos.indices { photos[i].mark = .none }   // marks were about the old folder
+            memory.clearMarks()
             exportedCounts = [:]
             importedExported = nil
             scheduleSave()
@@ -228,7 +228,7 @@ final class AppModel {
     private var exportTask: Task<Void, Never>?
     private var listTask: Task<Void, Never>?
     private var thumbTask: Task<Void, Never>?
-    private var checkedState: [URL: Bool] = [:]
+    private var memory = PhotoMemory()
     /// What `add` could not take; shown once the new list is there (listing sets the status line).
     private var notice = ""
     let resources = AppPaths.resources()
@@ -350,8 +350,10 @@ final class AppModel {
         }
         if folderLimit { notes.append("來源資料夾已達上限 \(SavedState.maxFolders) 個") }
         if unsupported > 0 { notes.append("\(unsupported) 個檔案不支援（可用 JPEG / PNG / TIFF / HEIC）") }
-        notice = notes.joined(separator: "；")
-        if !notice.isEmpty { status = notice }
+        let text = notes.joined(separator: "；")
+        if !text.isEmpty { status = text }
+        // kept only for a listing that starts below or is still running: a later one must not bring it back
+        notice = lastFolder != nil || !files.isEmpty || listTask != nil ? text : ""
         if let lastFolder { view = .folder(lastFolder); reloadPhotos() }
         else if !files.isEmpty { view = .imported; reloadPhotos() }
         refreshCounts()
@@ -388,10 +390,12 @@ final class AppModel {
         if view == .imported { view = .all } else { reloadPhotos() }
     }
 
-    /// 復原移除 in the source manager.
+    /// 復原移除 in the source manager. Sources added since the removal (the menu works behind it) stay.
     func restoreSources(folders f: [URL], imported i: [URL]) {
-        folders = f
-        imported = i
+        folders = Files.restored(f, current: folders, limit: SavedState.maxFolders)
+        imported = Files.restored(i, current: imported, limit: SavedState.maxImported)
+        let left = Set(f).subtracting(folders).count + Set(i).subtracting(imported).count
+        if left > 0 { notice = "來源已達上限，有 \(left) 個沒有放回" }
         refreshCounts()
         reloadPhotos()
     }
@@ -437,7 +441,7 @@ final class AppModel {
         }
     }
 
-    /// Lists the photos of the current view in the background, keeping the ticks of those already known.
+    /// Lists the photos of the current view in the background, keeping the ticks and marks of those already known.
     func reloadPhotos() {
         let v = view, fs = folders, imp = imported
         listTask?.cancel()
@@ -463,11 +467,14 @@ final class AppModel {
     }
 
     private func show(_ urls: [URL], total: Int) {
+        listTask = nil
         let wasEmpty = photos.isEmpty
-        for p in photos { checkedState[p.url] = p.checked }     // now, not when the listing started: ticks go on meanwhile
+        memory.setTicks(currentTicks)                           // now, not when the listing started: ticks go on meanwhile
+        let known = Dictionary(photos.map { ($0.url, $0) }, uniquingKeysWith: { a, _ in a })
         photos = urls.map { u in
-            var item = PhotoItem(url: u)
-            item.checked = checkedState[u] ?? true
+            var item = known[u] ?? PhotoItem(url: u)            // with its thumbnail; `loadThumbs` refreshes it
+            item.checked = memory.ticked(u)
+            item.mark = memory.mark(u)
             return item
         }
         let noSource = folders.isEmpty && imported.isEmpty
@@ -522,7 +529,7 @@ final class AppModel {
         presetName = Presets.placeholder
         styleBase = nil
         for i in photos.indices { photos[i].checked = true; photos[i].mark = .none }
-        checkedState = [:]
+        memory = PhotoMemory()
         zoom = 1
         status = "已重設：只加白邊（⌘Z 可復原）"
     }
@@ -539,7 +546,11 @@ final class AppModel {
 
     private func snapshot(checks: Bool) -> Snapshot {
         Snapshot(settings: settings, preset: presetName, styleBase: styleBase,
-                 checked: checks ? photos.reduce(into: checkedState) { $0[$1.url] = $1.checked } : nil)
+                 checked: checks ? memory.ticks.merging(currentTicks) { $1 } : nil)
+    }
+
+    private var currentTicks: [URL: Bool] {
+        Dictionary(photos.map { ($0.url, $0.checked) }, uniquingKeysWith: { a, _ in a })
     }
 
     /// The setting the text field or the colour picker is changing; nil for any other change.
@@ -574,8 +585,8 @@ final class AppModel {
         styleBase = s.styleBase
         presetName = presetNames.contains(s.preset) ? s.preset : Presets.placeholder    // it may be deleted by now
         if let checked = s.checked {
-            checkedState = checked
-            for i in photos.indices { photos[i].checked = checked[photos[i].url] ?? true }
+            memory.restoreTicks(checked)
+            for i in photos.indices { photos[i].checked = memory.ticked(photos[i].url) }
         }
     }
 
@@ -1023,7 +1034,8 @@ final class AppModel {
             status = "輸出資料夾不能和來源資料夾相同或互相包含"
             return
         }
-        let policy = existingFiles, fingerprint = settings.fingerprintSource
+        // as they are now: the panel stays usable while the output folder is checked
+        let policy = existingFiles, settings = self.settings, fingerprint = settings.fingerprintSource
         plan(items, out: out) { [weak self] entries, index in
             guard let self else { return }
             if policy == .ask {
@@ -1037,11 +1049,11 @@ final class AppModel {
                 if existing > 0 {
                     self.overwritePrompt = OverwritePrompt(existing: existing, different: different,
                                                            numbered: self.numberedCount(items, entries), legacy: legacy,
-                                                           items: items, out: out)
+                                                           items: items, out: out, settings: settings)
                     return
                 }
             }
-            self.run(items: items, entries: entries, out: out, policy: policy == .ask ? .skip : policy)
+            self.run(items: items, entries: entries, out: out, policy: policy == .ask ? .skip : policy, settings: settings)
         }
     }
 
@@ -1058,7 +1070,7 @@ final class AppModel {
             return
         }
         plan(items, out: out) { [weak self] entries, _ in
-            self?.run(items: items, entries: entries, out: out, policy: choice)
+            self?.run(items: items, entries: entries, out: out, policy: choice, settings: prompt.settings)
         }
     }
 
@@ -1085,11 +1097,12 @@ final class AppModel {
         zip(items, entries).filter { !$1.own && $1.name != Files.outputName(for: $0.url) }.count
     }
 
-    private func run(items: [PhotoItem], entries: [ExportEntry], out: URL, policy: ExistingFiles) {
+    private func run(items: [PhotoItem], entries: [ExportEntry], out: URL, policy: ExistingFiles, settings s: Settings) {
         exporting = true
         progress = 0
-        for i in photos.indices where photos[i].checked { photos[i].mark = .none }
-        let s = settings, res = resources, key = sourceKey, cache = sourceIDs
+        memory.startExport(of: items.map(\.url))
+        for i in photos.indices { photos[i].mark = memory.mark(photos[i].url) }
+        let res = resources, key = sourceKey, cache = sourceIDs
         // the LUT is read once here: replacing its file during the export changes neither the look nor the signature
         let lut = s.activeLUT, options = s.renderOptions(lut: lut), fingerprint = s.fingerprintSource(lut: lut)
         let lutMissing = lut == nil && !s.lutName.isEmpty && s.lutIntensity > 0
@@ -1101,7 +1114,7 @@ final class AppModel {
             var stopped = false
             for (n, ((item, entry), action)) in zip(zip(items, entries), actions).enumerated() {
                 if Task.isCancelled { stopped = true; break }
-                var mark = PhotoItem.Mark.done
+                var mark = ExportMark.done
                 if action == .skip {
                     skipped += 1; mark = .skipped
                 } else {
@@ -1159,6 +1172,7 @@ final class AppModel {
                 let p = Double(n + 1) / Double(items.count), m = mark
                 guard let model = self else { return }
                 await MainActor.run {
+                    model.memory.setMark(m, for: item.url)
                     if let i = model.photos.firstIndex(where: { $0.url == item.url }) { model.photos[i].mark = m }
                     model.progress = p
                     model.status = "匯出中 \(n + 1) / \(items.count)"
