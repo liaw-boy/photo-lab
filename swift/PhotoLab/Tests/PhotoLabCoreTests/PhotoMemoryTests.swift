@@ -47,7 +47,7 @@ final class PhotoMemoryTests: XCTestCase {
         XCTAssertEqual(Files.restored([a, b], current: [c], limit: 2), [a, c])
     }
 
-    func testQuittingAsksWhileAnExportIsUnderWay() {
+    func testEveryStageButIdleIsUnfinished() {
         XCTAssertEqual(ExportStage.allCases.filter(\.unfinished), [.planning, .asking, .exporting])
     }
 }
