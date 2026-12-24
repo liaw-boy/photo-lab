@@ -50,7 +50,7 @@ extension Renderer {
         }
         guard let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
               let pw = props[kCGImagePropertyPixelWidth] as? Int, let ph = props[kCGImagePropertyPixelHeight] as? Int,
-              pw > 0, ph > 0, pw * ph <= maxPixels else { throw RenderError.tooLarge }
+              fits(pw, ph, limit: maxPixels) else { throw RenderError.tooLarge }
         let opts: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

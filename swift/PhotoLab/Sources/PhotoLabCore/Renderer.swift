@@ -8,9 +8,17 @@ import UniformTypeIdentifiers
 public enum Renderer {
     static let padDivisor = 200.0
     static let maxPixels = 150_000_000
+    /// Pixels of a finished canvas (4 bytes each, so 4 GB): room for a 100 MP photo or a 64 MP panorama on any ratio.
+    static let maxCanvasPixels = 1 << 30
     static let acceptedTypes: Set<String> = ["public.jpeg", "public.png", "public.tiff", "public.heic", "public.heif"]
     // CIContext is safe to share between threads; older SDKs (CI) do not mark it Sendable.
     nonisolated(unsafe) static let ciContext = CIContext(options: [.cacheIntermediates: false])
+
+    /// Whether a picture of `w` x `h` has at most `limit` pixels; sides so long that the product overflows do not.
+    static func fits(_ w: Int, _ h: Int, limit: Int) -> Bool {
+        let (pixels, overflow) = w.multipliedReportingOverflow(by: h)
+        return w > 0 && h > 0 && !overflow && pixels <= limit
+    }
 
     // MARK: loading
 
@@ -25,7 +33,7 @@ public enum Renderer {
         guard let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
               let pw = props[kCGImagePropertyPixelWidth] as? Int,
               let ph = props[kCGImagePropertyPixelHeight] as? Int else { throw RenderError.unreadable }
-        guard pw > 0, ph > 0, pw * ph <= maxPixels else { throw RenderError.tooLarge }
+        guard fits(pw, ph, limit: maxPixels) else { throw RenderError.tooLarge }
         let opts: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,        // applies the EXIF orientation
@@ -87,11 +95,7 @@ public enum Renderer {
             fh = max(fh, need + rnd(Double(bandH) * 0.6) - pad)
         }
         let bw = w + 2 * pad, bh = h + 2 * pad + fh
-        var cw = bw, ch = bh
-        if case let .fixed(rw, rh) = ratio {
-            let target = Double(rw) / Double(rh)
-            if Double(cw) / Double(ch) < target { cw = rnd(Double(ch) * target) } else { ch = rnd(Double(cw) / target) }
-        }
+        let (cw, ch) = try canvasSize(bw, bh, ratio)
 
         let info = CGImageAlphaInfo.noneSkipLast.rawValue
         guard let ctx = CGContext(data: nil, width: cw, height: ch, bitsPerComponent: 8, bytesPerRow: 0,
@@ -128,6 +132,17 @@ public enum Renderer {
         }
         guard let out = ctx.makeImage() else { throw RenderError.renderFailed }
         return out
+    }
+
+    /// The framed photo's size widened or heightened to `ratio`. A long thin photo on 4:5 would ask for tens of GB.
+    static func canvasSize(_ bw: Int, _ bh: Int, _ ratio: Ratio) throws -> (Int, Int) {
+        var cw = bw, ch = bh
+        if case let .fixed(rw, rh) = ratio {
+            let target = Double(rw) / Double(rh)
+            if Double(cw) / Double(ch) < target { cw = rnd(Double(ch) * target) } else { ch = rnd(Double(cw) / target) }
+        }
+        guard fits(cw, ch, limit: maxCanvasPixels) else { throw RenderError.tooLarge }
+        return (cw, ch)
     }
 
     /// Top edge of each block, centred on `mid`. Blocks with the same number of text lines are centred as one, on a
