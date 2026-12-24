@@ -21,10 +21,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let model = Self.model, model.stage.unfinished else { return .terminateNow }
         let alert = NSAlert()
-        alert.messageText = "匯出還沒完成"
-        alert.informativeText = model.exporting ? "現在結束的話，還沒輪到的照片不會匯出；已完成的檔案會保留。"
-            : "匯出還在準備，現在結束的話不會匯出任何照片。"
-        alert.addButton(withTitle: "繼續匯出")
+        // the export goes on behind the question: these words stay true at every stage of it
+        alert.messageText = "要結束 Photo_Lab 嗎？"
+        alert.informativeText = "還沒開始的照片不會匯出；已完成的檔案會保留。"
+        alert.addButton(withTitle: "先不結束")
         alert.addButton(withTitle: "結束").hasDestructiveAction = true
         if alert.runModal() == .alertFirstButtonReturn { return .terminateCancel }
         guard model.exporting else { return .terminateNow }      // it may have finished behind the question
