@@ -732,9 +732,9 @@ struct ContentView: View {
                     ScrollView([.horizontal, .vertical], showsIndicators: model.zoom > 1.01) {
                         ZStack {
                             Image(nsImage: img).interpolation(.high).antialiased(true)
-                                .id(model.previewKey).transition(.opacity)
+                                .id(model.previewIsOriginal).transition(.opacity)
                         }
-                        .animation(Paper.quick, value: model.previewKey)
+                        .animation(Paper.quick, value: model.previewIsOriginal)
                         .frame(minWidth: geo.size.width - 4, minHeight: geo.size.height - 4)
                         .scaleEffect(pinch)
                     }

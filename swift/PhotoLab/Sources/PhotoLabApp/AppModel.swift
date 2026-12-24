@@ -186,8 +186,9 @@ final class AppModel {
     private(set) var sourceKey = Data()
     private let sourceIDs = SourceIDCache()
     var preview: NSImage?
-    /// Which photo, and with or without the film look, `preview` shows: only a change of this fades, edits do not.
-    private(set) var previewKey = ""
+    /// `preview` is without the film look: only a change of this fades. Fading from photo to photo would draw two
+    /// window-sized pictures for every frame of it, each time an arrow key is pressed.
+    private(set) var previewIsOriginal = false
     private static let emptyNote = "還沒有照片：把資料夾或照片拖進這個視窗，或用下面的按鈕加入"
     static let loadingNote = "載入中…"
     var previewNote = AppModel.loadingNote
@@ -217,7 +218,7 @@ final class AppModel {
     private var saveTask: Task<Void, Never>?
     private var keepStateFile = false
     private var previewSource: CGImage?
-    private var previewURL: URL?            // the photo of `previewSource`
+    private(set) var previewURL: URL?       // the photo of `previewSource`
     /// The photo is taking a while to read (very large file, slow disk): the picture on screen is still the old one.
     private(set) var previewSlow = false
     private var slowTask: Task<Void, Never>?
@@ -477,6 +478,7 @@ final class AppModel {
         if selected == nil || !photos.contains(where: { $0.url == selected }) { selected = photos.first?.url }
         if photos.isEmpty {
             previewSource = nil
+            previewURL = nil
             slowTask?.cancel()
             previewSlow = false
             schedulePreview()
@@ -913,7 +915,9 @@ final class AppModel {
             if !Task.isCancelled { self?.previewSlow = true }
         }
         loadTask = Task.detached(priority: .userInitiated) { [weak self] in
+            if Task.isCancelled { return }                  // holding an arrow key: this photo is passed already
             let img = try? Renderer.loadPreview(url: url, maxEdge: edge)
+            if Task.isCancelled { return }
             let info = ExifReader.read(url: url)
             guard let model = self else { return }
             await MainActor.run {
@@ -934,8 +938,8 @@ final class AppModel {
         previewTask?.cancel()
         guard let src = previewSource else { preview = nil; return }
         let s = settings, info = previewInfo, res = resources
-        let key = (previewURL?.path ?? "") + (showOriginal ? "|original" : "")
-        let options = showOriginal ? s.renderOptions(lut: nil) : s.renderOptions
+        let original = showOriginal
+        let options = original ? s.renderOptions(lut: nil) : s.renderOptions
         let target = CGSize(width: previewTarget.width * zoom, height: previewTarget.height * zoom)
         let scale = max(1, NSScreen.main?.backingScaleFactor ?? 2)
         previewTask = Task.detached(priority: .userInitiated) { [weak self] in
@@ -943,13 +947,24 @@ final class AppModel {
             if Task.isCancelled { return }
             var footer: FooterSpec?
             if s.footerOn { footer = FooterSpec(options: s.footerOptions, info: info, resources: res) }
-            guard var out = try? Renderer.render(src, options: options, footer: footer, resources: res),
-                  !Task.isCancelled else { return }
-            out = Renderer.fitted(out, into: target)        // reduced once, with a good filter, to the screen pixels
-            let img = NSImage(cgImage: out, size: NSSize(width: Double(out.width) / scale,
+            var img: NSImage?, note = ""
+            do {
+                let full = try Renderer.render(src, options: options, footer: footer, resources: res)
+                if Task.isCancelled { return }
+                let out = Renderer.fitted(full, into: target)   // reduced once, with a good filter, to the screen pixels
+                img = NSImage(cgImage: out, size: NSSize(width: Double(out.width) / scale,
                                                          height: Double(out.height) / scale))
+            } catch {                                       // no picture: the one before is another photo's
+                note = "無法產生這張照片的預覽：\((error as? RenderError)?.userMessage ?? "未知錯誤")"
+            }
             guard let model = self else { return }
-            await MainActor.run { if !Task.isCancelled { model.preview = img; model.previewKey = key } }
+            let (shown, why) = (img, note)
+            await MainActor.run {
+                guard !Task.isCancelled else { return }
+                model.preview = shown
+                model.previewNote = why
+                model.previewIsOriginal = original
+            }
         }
     }
 

@@ -54,10 +54,11 @@ struct StyleEditorView: View {
         .background(Paper.bg)
         // the window would start with the custom text selected, where one stray key replaces it
         .onAppear { DispatchQueue.main.async { NSApp.windows.first { $0.title == "樣式編輯器" }?.makeFirstResponder(nil) } }
-        .task(id: StripKey(settings: model.settings, photo: model.selected)) {
+        .task(id: StripKey(settings: model.settings, photo: model.previewURL)) {     // the photo that is loaded, not the picked one
             try? await Task.sleep(nanoseconds: 60_000_000)
             if Task.isCancelled { return }
-            strip = await model.renderStrip()
+            let new = await model.renderStrip()
+            if !Task.isCancelled { strip = new }
         }
     }
 
