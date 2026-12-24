@@ -29,6 +29,32 @@ final class StateFileTests: XCTestCase {
         }
     }
 
+    func testPartsThatASaveWouldLose() {
+        func loses(_ json: String, kept: Int) throws -> Bool {
+            let o = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+            return StateFile.losesParts(o, keptPresets: kept)
+        }
+        XCTAssertFalse(try loses(#"{"settings": {}, "presets": {"A": {}}, "sources": []}"#, kept: 1))
+        XCTAssertFalse(try loses(#"{"view": "all"}"#, kept: 0), "older files may lack both")
+        XCTAssertTrue(try loses(#"{"settings": [1], "presets": {}}"#, kept: 0))
+        XCTAssertTrue(try loses(#"{"settings": {}, "presets": ["A"]}"#, kept: 0))
+        XCTAssertTrue(try loses(#"{"presets": {"A": {}, "B": "x"}}"#, kept: 1), "one unusable, or beyond the limit")
+    }
+
+    func testCopyAsideKeepsTheFileAndCopiesItOnce() throws {
+        let first = dir.appendingPathComponent("settings-damaged.json")
+        try Data("older".utf8).write(to: first)
+        try Data("now".utf8).write(to: file)
+        for _ in 0..<2 {                                        // the second start finds the copy of the first
+            XCTAssertEqual(StateFile.copyAside(file)?.lastPathComponent, "settings-damaged-2.json")
+        }
+        XCTAssertEqual(try String(contentsOf: first, encoding: .utf8), "older")
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "now")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).count, 3)
+        try FileManager.default.removeItem(at: file)
+        XCTAssertNil(StateFile.copyAside(file))
+    }
+
     func testSetAsideKeepsEveryDamagedFile() throws {
         for (text, name) in [("first", "settings-damaged.json"), ("second", "settings-damaged-2.json")] {
             try Data(text.utf8).write(to: file)

@@ -17,13 +17,37 @@ public enum StateFile {
         return .object(obj)
     }
 
+    /// Whether saving over a readable file would lose settings or presets in it: a part of the wrong type, or more
+    /// presets than were taken over (`kept`).
+    public static func losesParts(_ object: [String: Any], keptPresets kept: Int) -> Bool {
+        if let s = object["settings"], !(s is [String: Any]) { return true }
+        guard let p = object["presets"] else { return false }
+        return (p as? [String: Any])?.count != kept
+    }
+
+    /// Copies `settings.json` to the first free `settings-damaged.json`, `-2` ... next to it (or finds the same copy
+    /// there from an earlier start); nil when that fails.
+    public static func copyAside(_ url: URL) -> URL? {
+        let fm = FileManager.default
+        return firstFree(url) { to in
+            if fm.contentsEqual(atPath: url.path, andPath: to.path) { return 0 }
+            do { try fm.copyItem(at: url, to: to); return 0 }                  // never replaces a file
+            catch { return (error as? CocoaError)?.code == .fileWriteFileExists ? EEXIST : EIO }
+        }
+    }
+
     /// Renames `settings.json` to the first free `settings-damaged.json`, `-2` ... next to it; nil when it stays.
     public static func setAside(_ url: URL) -> URL? {
+        firstFree(url) { Renderer.renameExclusively(url, $0) }
+    }
+
+    /// The first name `put` accepts (0; EEXIST tries the next one, any other errno gives up).
+    private static func firstFree(_ url: URL, put: (URL) -> Int32) -> URL? {
         let dir = url.deletingLastPathComponent()
         let name = url.deletingPathExtension().lastPathComponent + "-damaged." + url.pathExtension
         for n in 1...999 {
             let to = dir.appendingPathComponent(n == 1 ? name : Files.numberedName(name, n))
-            let err = Renderer.renameExclusively(url, to)
+            let err = put(to)
             if err == 0 { return to }
             if err != EEXIST { return nil }
         }
