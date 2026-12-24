@@ -920,6 +920,7 @@ final class AppModel {
 
     private func loadPreviewSource(edge: Int, url: URL) {
         loadTask?.cancel()                      // a smaller load that ends late must not replace this one
+        if url != previewURL { previewNote = Self.loadingNote }      // an error there is about the photo before
         slowTask?.cancel()
         slowTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 400_000_000)
@@ -939,7 +940,7 @@ final class AppModel {
                 model.previewURL = url
                 model.previewSourceEdge = edge
                 model.previewInfo = info
-                model.previewNote = img == nil ? "讀不到這張照片：檔案可能已損壞、被移走，或格式不支援" : ""
+                model.previewNote = img == nil ? "讀不到這張照片：檔案可能已損壞、被移走，或格式不支援" : Self.loadingNote
                 model.schedulePreview()
             }
         }
@@ -973,7 +974,7 @@ final class AppModel {
             await MainActor.run {
                 guard !Task.isCancelled else { return }
                 model.preview = shown
-                model.previewNote = why
+                model.previewNote = model.selected == model.previewURL ? why : Self.loadingNote
                 model.previewIsOriginal = original
             }
         }
