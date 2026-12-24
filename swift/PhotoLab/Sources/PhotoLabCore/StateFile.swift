@@ -17,12 +17,14 @@ public enum StateFile {
         return .object(obj)
     }
 
-    /// Whether saving over a readable file would lose settings or presets in it: a part of the wrong type, or more
-    /// presets than were taken over (`kept`).
-    public static func losesParts(_ object: [String: Any], keptPresets kept: Int) -> Bool {
+    /// Whether saving over a readable file would lose something in it: a part of the wrong type, or more presets,
+    /// folders or imported photos than were taken over. A part that is not there (an older file) loses nothing.
+    public static func losesParts(_ object: [String: Any], keptPresets: Int, folders: Int, imported: Int) -> Bool {
         if let s = object["settings"], !(s is [String: Any]) { return true }
-        guard let p = object["presets"] else { return false }
-        return (p as? [String: Any])?.count != kept
+        if let p = object["presets"], (p as? [String: Any])?.count != keptPresets { return true }
+        if let f = object["folders"] ?? object["sources"], (f as? [Any])?.count != folders { return true }
+        if let i = object["imported"], (i as? [Any])?.count != imported { return true }
+        return false
     }
 
     /// Copies `settings.json` to the first free `settings-damaged.json`, `-2` ... next to it (or finds the same copy

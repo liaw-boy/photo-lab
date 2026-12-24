@@ -71,11 +71,12 @@ struct SavedState {
                 }
             }
         }
-        if StateFile.losesParts(obj, keptPresets: out.presets.count) {
+        if StateFile.losesParts(obj, keptPresets: out.presets.count, folders: out.folders.count,
+                                imported: out.imported.count) {
             let kept = StateFile.copyAside(fileURL)            // before the first save drops what was not taken over
             out.keepFile = kept == nil
-            out.warning = "設定檔（Application Support/Photo_Lab/settings.json）有一部分損壞，或自訂預設超過 \(Presets.maxUser) 個，"
-                + "用不了的部分這次沒有載入。"
+            out.warning = "設定檔（Application Support/Photo_Lab/settings.json）有一部分損壞，或數量超過上限"
+                + "（自訂預設 \(Presets.maxUser) 個、資料夾 \(maxFolders) 個、匯入的照片 \(maxImported) 張），用不了的部分這次沒有載入。"
                 + (kept.map { "原本的內容另存成 \($0.lastPathComponent)，沒有刪除。" }
                     ?? "原本的檔案沒有更動；為了不蓋掉它，這次的設定變更不會儲存。")
         }

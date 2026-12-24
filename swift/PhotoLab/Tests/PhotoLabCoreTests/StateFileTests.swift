@@ -30,15 +30,22 @@ final class StateFileTests: XCTestCase {
     }
 
     func testPartsThatASaveWouldLose() {
-        func loses(_ json: String, kept: Int) throws -> Bool {
+        func loses(_ json: String, kept: Int = 0, folders: Int = 0, imported: Int = 0) throws -> Bool {
             let o = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
-            return StateFile.losesParts(o, keptPresets: kept)
+            return StateFile.losesParts(o, keptPresets: kept, folders: folders, imported: imported)
         }
         XCTAssertFalse(try loses(#"{"settings": {}, "presets": {"A": {}}, "sources": []}"#, kept: 1))
         XCTAssertFalse(try loses(#"{"view": "all"}"#, kept: 0), "older files may lack both")
         XCTAssertTrue(try loses(#"{"settings": [1], "presets": {}}"#, kept: 0))
         XCTAssertTrue(try loses(#"{"settings": {}, "presets": ["A"]}"#, kept: 0))
         XCTAssertTrue(try loses(#"{"presets": {"A": {}, "B": "x"}}"#, kept: 1), "one unusable, or beyond the limit")
+        XCTAssertFalse(try loses(#"{"folders": ["/a", "/b"], "imported": ["/c.jpg"]}"#, folders: 2, imported: 1))
+        XCTAssertFalse(try loses(#"{"sources": ["/a"]}"#, folders: 1), "the older name of folders")
+        for bad in [#"{"folders": "/a"}"#, #"{"folders": {"a": 1}}"#, #"{"sources": 1}"#, #"{"imported": "/c.jpg"}"#] {
+            XCTAssertTrue(try loses(bad), bad)
+        }
+        XCTAssertTrue(try loses(#"{"folders": ["/a", "/b"]}"#, folders: 1), "beyond the limit")
+        XCTAssertTrue(try loses(#"{"imported": ["/c.jpg", 5]}"#, imported: 1), "one unusable")
     }
 
     func testCopyAsideKeepsTheFileAndCopiesItOnce() throws {
