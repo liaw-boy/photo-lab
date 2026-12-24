@@ -20,6 +20,14 @@ public enum ExistingFiles: String, CaseIterable, Sendable {
     case ask, rename, overwrite, skip
 }
 
+/// How far an export has come, for what must not happen while it is under way.
+public enum ExportStage: CaseIterable, Sendable {
+    case idle, planning, asking, exporting      // asking: the 輸出檔已存在 prompt is open
+
+    /// Closing the last window must not end the app, and quitting asks first.
+    public var unfinished: Bool { self != .idle }
+}
+
 /// What the export does for one photo.
 public enum ExportAction: Equatable, Sendable {
     case write          // a new output, at the planned name (or the next free number if it is taken since)

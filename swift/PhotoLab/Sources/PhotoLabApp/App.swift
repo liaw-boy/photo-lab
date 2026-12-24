@@ -15,17 +15,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Closing the window does not cut an export short; the Dock icon brings the window back.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        Self.model?.exporting != true
+        Self.model?.stage.unfinished != true
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard Self.model?.exporting == true else { return .terminateNow }
+        guard let model = Self.model, model.stage.unfinished else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "匯出還沒完成"
-        alert.informativeText = "現在結束的話，還沒輪到的照片不會匯出；已完成的檔案會保留。"
+        alert.informativeText = model.exporting ? "現在結束的話，還沒輪到的照片不會匯出；已完成的檔案會保留。"
+            : "匯出還在準備，現在結束的話不會匯出任何照片。"
         alert.addButton(withTitle: "繼續匯出")
         alert.addButton(withTitle: "結束").hasDestructiveAction = true
-        return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
+        if alert.runModal() == .alertFirstButtonReturn { return .terminateCancel }
+        guard model.exporting else { return .terminateNow }      // it may have finished behind the question
+        finishThenQuit(model)
+        return .terminateLater
+    }
+
+    /// Quits once the photo being written is finished. A disk that no longer answers must not keep the app open:
+    /// after 20 seconds it quits anyway (a timer, because it also fires while the main queue is held up).
+    private func finishThenQuit(_ model: AppModel) {
+        var replied = false
+        let quit = {
+            if !replied { replied = true; NSApp.reply(toApplicationShouldTerminate: true) }
+        }
+        let limit = Timer(timeInterval: 20, repeats: false) { _ in quit() }
+        RunLoop.main.add(limit, forMode: .common)
+        Task { @MainActor in
+            await model.finishExport()
+            quit()
+        }
     }
 }
 
@@ -68,7 +87,11 @@ struct PhotoLabApp: App {
             ContentView(model: model)
                 .respectReduceMotion()
                 .preferredColorScheme(scheme)
-                .onAppear { AppDelegate.model = model; openLaunchArguments() }
+                .onAppear {
+                    guard AppDelegate.model == nil else { return }     // the window came back from the Dock
+                    AppDelegate.model = model
+                    openLaunchArguments()
+                }
         }
         .defaultSize(width: 1380, height: 880)
         .commands {

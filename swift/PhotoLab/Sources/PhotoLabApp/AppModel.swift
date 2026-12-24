@@ -1006,7 +1006,10 @@ final class AppModel {
     }
 
     /// Something modal is going on: adding sources or changing the selection now would change what is exported.
-    var busy: Bool { exporting || planning || overwritePrompt != nil }
+    var busy: Bool { stage.unfinished }
+    var stage: ExportStage {
+        exporting ? .exporting : planning ? .planning : overwritePrompt != nil ? .asking : .idle
+    }
 
     /// Checks the rules, then works out in the background where each photo goes (its own earlier output, or a
     /// new name: see `ExportPlan`), asks about earlier outputs when 既有檔案 is 每次詢問, and runs.
@@ -1181,6 +1184,12 @@ final class AppModel {
     }
 
     func stopExport() { exportTask?.cancel() }
+
+    /// Stops after the photo being written, and returns once that one is finished: no half file is left behind.
+    func finishExport() async {
+        stopExport()
+        await exportTask?.value
+    }
 }
 
 /// Source IDs by path, size and modification time: reading the metadata of thousands of photos again each time
