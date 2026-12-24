@@ -8,9 +8,17 @@ import UniformTypeIdentifiers
 public enum Renderer {
     static let padDivisor = 200.0
     static let maxPixels = 150_000_000
+    /// Pixels of a finished canvas (4 bytes each, so 4 GB): room for a 100 MP photo or a 64 MP panorama on any ratio.
+    static let maxCanvasPixels = 1 << 30
     static let acceptedTypes: Set<String> = ["public.jpeg", "public.png", "public.tiff", "public.heic", "public.heif"]
     // CIContext is safe to share between threads; older SDKs (CI) do not mark it Sendable.
     nonisolated(unsafe) static let ciContext = CIContext(options: [.cacheIntermediates: false])
+
+    /// Whether a picture of `w` x `h` has at most `limit` pixels; sides so long that the product overflows do not.
+    static func fits(_ w: Int, _ h: Int, limit: Int) -> Bool {
+        let (pixels, overflow) = w.multipliedReportingOverflow(by: h)
+        return w > 0 && h > 0 && !overflow && pixels <= limit
+    }
 
     // MARK: loading
 
@@ -25,7 +33,7 @@ public enum Renderer {
         guard let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
               let pw = props[kCGImagePropertyPixelWidth] as? Int,
               let ph = props[kCGImagePropertyPixelHeight] as? Int else { throw RenderError.unreadable }
-        guard pw > 0, ph > 0, pw * ph <= maxPixels else { throw RenderError.tooLarge }
+        guard fits(pw, ph, limit: maxPixels) else { throw RenderError.tooLarge }
         let opts: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,        // applies the EXIF orientation
@@ -40,15 +48,44 @@ public enum Renderer {
 
     // MARK: rendering
 
+    private static func isOpaqueRGB(_ photo: CGImage) -> Bool {
+        photo.colorSpace?.model == .rgb && [.none, .noneSkipFirst, .noneSkipLast].contains(photo.alphaInfo)
+    }
+
+    /// Grey, CMYK and transparent photos as plain RGB, on white (the reference renderer's `_to_rgb`); others as they are.
+    static func opaqueRGB(_ photo: CGImage) throws -> CGImage {
+        if isOpaqueRGB(photo) { return photo }
+        let space = photo.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        let box = CGRect(x: 0, y: 0, width: photo.width, height: photo.height)
+        guard let ctx = CGContext(data: nil, width: photo.width, height: photo.height, bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { throw RenderError.renderFailed }
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(box)
+        ctx.draw(photo, in: box)
+        guard let out = ctx.makeImage() else { throw RenderError.renderFailed }
+        return out
+    }
+
     /// Python's `round()` (half to even), so that the geometry matches the reference renderer pixel for pixel.
     static func rnd(_ v: Double) -> Int { Int(v.rounded(.toNearestOrEven)) }
 
     public static func render(_ photo: CGImage, options o: RenderOptions, footer: FooterSpec? = nil,
                               resources: Resources? = nil) throws -> CGImage {
-        let photo = o.lut.map { $0.apply(to: photo, intensity: o.lutIntensity) } ?? photo
+        // Core Image hands back a format with alpha for every photo: one that had none before needs no second copy
+        let solid = isOpaqueRGB(photo)
+        let looked = try o.lut.map { try $0.apply(to: photo, intensity: o.lutIntensity) } ?? photo
+        let photo = solid ? looked : try opaqueRGB(looked)
         let w = photo.width, h = photo.height
         let longEdge = max(w, h)
         let space = photo.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
+
+        var ratio = o.ratio
+        if case .original = ratio { ratio = .even }                       // a styled frame needs a border to live in
+        let thickness = min(50, max(0, o.thickness))
+        let pad = rnd(Double(longEdge) * thickness / padDivisor)
+        // a canvas too large without the footer is refused before the footer is drawn (原始 may need no canvas at all)
+        if case .original = o.ratio {} else { _ = try canvasSize(w + 2 * pad, h + 2 * pad, ratio) }
 
         // footer pieces first: their height decides the size of the strip under the photo
         let baseBand = rnd(Double(longEdge) * 0.075)
@@ -57,25 +94,16 @@ public enum Renderer {
         if let footer, let resources {
             bandH = rnd(Double(baseBand) * footer.heightScale)
             let fr = FooterRenderer(spec: footer, resources: resources, space: space, onDark: o.style.isBlur)
-            parts = fr.render(baseBand: baseBand)
+            parts = try fr.render(baseBand: baseBand)
         }
         if case .original = o.ratio, parts == nil, o.style == .white { return photo }
-        var ratio = o.ratio
-        if case .original = ratio { ratio = .even }                       // a styled frame needs a border to live in
-
-        let thickness = min(50, max(0, o.thickness))
-        let pad = rnd(Double(longEdge) * thickness / padDivisor)
         var fh = parts != nil ? bandH : 0
         if let parts {                    // grow the strip when the text block is taller than the default band
             let need = parts.compactMap { $0?.height }.max() ?? 0
             fh = max(fh, need + rnd(Double(bandH) * 0.6) - pad)
         }
         let bw = w + 2 * pad, bh = h + 2 * pad + fh
-        var cw = bw, ch = bh
-        if case let .fixed(rw, rh) = ratio {
-            let target = Double(rw) / Double(rh)
-            if Double(cw) / Double(ch) < target { cw = rnd(Double(ch) * target) } else { ch = rnd(Double(cw) / target) }
-        }
+        let (cw, ch) = try canvasSize(bw, bh, ratio)
 
         let info = CGImageAlphaInfo.noneSkipLast.rawValue
         guard let ctx = CGContext(data: nil, width: cw, height: ch, bitsPerComponent: 8, bytesPerRow: 0,
@@ -112,6 +140,17 @@ public enum Renderer {
         }
         guard let out = ctx.makeImage() else { throw RenderError.renderFailed }
         return out
+    }
+
+    /// The framed photo's size widened or heightened to `ratio`. A long thin photo on 4:5 would ask for tens of GB.
+    static func canvasSize(_ bw: Int, _ bh: Int, _ ratio: Ratio) throws -> (Int, Int) {
+        var cw = bw, ch = bh
+        if case let .fixed(rw, rh) = ratio {
+            let target = Double(rw) / Double(rh)
+            if Double(cw) / Double(ch) < target { cw = rnd(Double(ch) * target) } else { ch = rnd(Double(cw) / target) }
+        }
+        guard fits(cw, ch, limit: maxCanvasPixels) else { throw RenderError.canvasTooLarge }
+        return (cw, ch)
     }
 
     /// Top edge of each block, centred on `mid`. Blocks with the same number of text lines are centred as one, on a
@@ -228,6 +267,7 @@ public enum Renderer {
     /// The JPEG bytes `saveJPEG` writes; `source` (an `OutputSignature.sourceID`) is stored next to the signature.
     public static func encodeJPEG(_ image: CGImage, quality: Double, signature: String? = nil,
                                   source: String? = nil, exif: Data? = nil) throws -> Data {
+        guard max(image.width, image.height) <= 65_535 else { throw RenderError.tooLarge }     // the format's limit
         let q = Int((min(1, max(0, quality)) * 100).rounded())
         var data: Data
         let comment = signature.map { OutputSignature.comment(signature: $0, source: source) }
@@ -241,6 +281,10 @@ public enum Renderer {
             CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
             guard CGImageDestinationFinalize(dest) else { throw RenderError.writeFailed }
             data = buffer as Data
+            if let exif {                                        // in place of the block ImageIO writes itself
+                if let own = ExifCarry.app1(in: data), let at = data.range(of: own) { data.removeSubrange(at) }
+                data.insert(contentsOf: exif, at: 2)
+            }
             if let comment { data = OutputSignature.insertComment(comment, into: data) }
         }
         return data

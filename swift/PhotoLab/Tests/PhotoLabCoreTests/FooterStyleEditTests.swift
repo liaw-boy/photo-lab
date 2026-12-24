@@ -142,4 +142,16 @@ final class FooterStyleEditTests: XCTestCase {
         XCTAssertFalse(s.resizeLine("left", line: 7, by: 5))
         XCTAssertEqual(FooterStyle.sanitize(s.json).left.lines[0].size, 200)
     }
+
+    func testNumbersZeroAndOneFromJSONAreNotBooleans() throws {
+        let o = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: Data(#"{"zero": 0, "one": 1, "half": 0.5, "yes": true, "text": "1"}"#.utf8)) as? [String: Any])
+        XCTAssertEqual(Clamp.number(o["zero"]), 0)
+        XCTAssertEqual(Clamp.value(o["zero"], 0, 50, 10), 0)
+        XCTAssertEqual(Clamp.value(o["one"], 0, 50, 10), 1)
+        XCTAssertEqual(Clamp.value(o["half"], 0, 50, 10), 0.5)
+        XCTAssertEqual(Clamp.value(o["text"], 0, 50, 10), 1)
+        XCTAssertNil(Clamp.number(o["yes"]))
+        XCTAssertEqual(Clamp.value(o["yes"], 0, 50, 10), 10)
+    }
 }

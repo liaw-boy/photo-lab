@@ -10,9 +10,8 @@ struct PhotoItem: Identifiable, Equatable {
     var name: String { url.lastPathComponent }
     var checked = true
     var thumb: NSImage?
-    var mark: Mark = .none
-
-    enum Mark { case none, done, failed, skipped }
+    var unreadable = false
+    var mark = ExportMark.none
 }
 
 /// Which photos the strip shows.
@@ -44,6 +43,7 @@ struct OverwritePrompt: Identifiable {
     let legacy: Int            // of `existing`: outputs from before 1.2, matched by name only
     let items: [PhotoItem]     // the photos counted above: the answer applies to these, not to a later selection
     let out: URL
+    let settings: Settings     // as they were when 匯出 was pressed
 }
 
 /// What an export does with an output file that already exists (Lightroom's 既有檔案).
@@ -165,6 +165,7 @@ final class AppModel {
         didSet {
             guard outputDir != oldValue else { return }
             for i in photos.indices { photos[i].mark = .none }   // marks were about the old folder
+            memory.clearMarks()
             exportedCounts = [:]
             importedExported = nil
             scheduleSave()
@@ -185,10 +186,13 @@ final class AppModel {
     private(set) var sourceKey = Data()
     private let sourceIDs = SourceIDCache()
     var preview: NSImage?
+    /// `preview` is without the film look: only a change of this fades. Fading from photo to photo would draw two
+    /// window-sized pictures for every frame of it, each time an arrow key is pressed.
+    private(set) var previewIsOriginal = false
     private static let emptyNote = "還沒有照片：把資料夾或照片拖進這個視窗，或用下面的按鈕加入"
     static let loadingNote = "載入中…"
     var previewNote = AppModel.loadingNote
-    var status = "待機中"
+    var status = ""
     var exporting = false
     var progress = 0.0
     var overwritePrompt: OverwritePrompt?
@@ -212,12 +216,21 @@ final class AppModel {
     private var previewSourceEdge = 0
 
     private var saveTask: Task<Void, Never>?
+    private var keepStateFile = false
     private var previewSource: CGImage?
-    private var previewInfo = PhotoInfo.sample
+    private(set) var previewURL: URL?       // the photo of `previewSource`
+    /// The photo is taking a while to read (very large file, slow disk): the picture on screen is still the old one.
+    private(set) var previewSlow = false
+    private var slowTask: Task<Void, Never>?
+    private(set) var previewInfo = PhotoInfo.sample
     private var previewTask: Task<Void, Never>?
+    private var loadTask: Task<Void, Never>?
     private var exportTask: Task<Void, Never>?
     private var listTask: Task<Void, Never>?
-    private var checkedState: [URL: Bool] = [:]
+    private var thumbTask: Task<Void, Never>?
+    private var memory = PhotoMemory()
+    /// What `add` could not take; shown once the new list is there (listing sets the status line).
+    private var notice = ""
     let resources = AppPaths.resources()
 
     /// The app's icon (the same picture the Python version uses), found next to the logos / fonts folders.
@@ -252,8 +265,10 @@ final class AppModel {
         existingFiles = saved.existingFiles
         let (key, kept) = SourceKeyStore.load()
         sourceKey = key
+        startupWarning = saved.warning
+        keepStateFile = saved.keepFile
         if !kept {
-            startupWarning = "讀不到來源金鑰檔（Application Support/Photo_Lab/source.key），已改用這次專用的金鑰。"
+            startupWarning = (saved.warning.map { $0 + "\n\n" } ?? "") + "讀不到來源金鑰檔（Application Support/Photo_Lab/source.key），已改用這次專用的金鑰。"
                 + "這次匯出的照片，之後不會被認成同一張（只會另存 -2、-3…，不會覆蓋）。"
                 + "金鑰檔沒有被更動；如果它損壞了，可以移走它，下次啟動會建立新的。"
         }
@@ -284,6 +299,7 @@ final class AppModel {
 
     func saveNow() {
         saveTask?.cancel()
+        guard !keepStateFile else { return }
         var st = SavedState()
         st.settings = settings
         st.outputDir = outputDir?.path
@@ -294,7 +310,7 @@ final class AppModel {
         st.appearance = appearance
         st.thumbHeight = thumbHeight
         st.presets = presets
-        st.save()
+        if !st.save() { status = "設定無法儲存，請檢查磁碟空間與權限" }
     }
 
     // MARK: sources
@@ -303,6 +319,7 @@ final class AppModel {
     func add(urls: [URL]) {
         var lastFolder: URL?
         var files: [URL] = []
+        var notes: [String] = [], unsupported = 0, folderLimit = false
         for u in urls {
             var isDir: ObjCBool = false
             guard FileManager.default.fileExists(atPath: u.path, isDirectory: &isDir) else { continue }
@@ -310,7 +327,7 @@ final class AppModel {
                 let f = u.standardizedFileURL
                 if !folders.contains(where: { $0.standardizedFileURL == f }) {
                     guard folders.count < SavedState.maxFolders else {
-                        status = "來源資料夾已達上限 \(SavedState.maxFolders) 個"
+                        folderLimit = true
                         continue
                     }
                     folders.append(f)
@@ -318,12 +335,25 @@ final class AppModel {
                 lastFolder = f
             } else if Files.extensions.contains(u.pathExtension.lowercased()), !u.lastPathComponent.hasPrefix(".") {
                 files.append(u.standardizedFileURL)
+            } else {
+                unsupported += 1
             }
         }
         if !files.isEmpty {
             var set = Set(imported)
-            for f in files where set.insert(f).inserted && imported.count < SavedState.maxImported { imported.append(f) }
+            let new = files.filter { set.insert($0).inserted }
+            let taken = new.prefix(max(0, SavedState.maxImported - imported.count))
+            imported += taken
+            if taken.count < new.count {
+                notes.append("已匯入的照片達上限 \(SavedState.maxImported) 張，有 \(new.count - taken.count) 張沒有加入")
+            }
         }
+        if folderLimit { notes.append("來源資料夾已達上限 \(SavedState.maxFolders) 個") }
+        if unsupported > 0 { notes.append("\(unsupported) 個檔案不支援（可用 JPEG / PNG / TIFF / HEIC）") }
+        let text = notes.joined(separator: "；")
+        if !text.isEmpty { status = text }
+        // kept only for a listing that starts below or is still running: a later one must not bring it back
+        notice = lastFolder != nil || !files.isEmpty || listTask != nil ? text : ""
         if let lastFolder { view = .folder(lastFolder); reloadPhotos() }
         else if !files.isEmpty { view = .imported; reloadPhotos() }
         refreshCounts()
@@ -358,6 +388,16 @@ final class AppModel {
     func clearImported() {
         imported = []
         if view == .imported { view = .all } else { reloadPhotos() }
+    }
+
+    /// 復原移除 in the source manager. Sources added since the removal (the menu works behind it) stay.
+    func restoreSources(folders f: [URL], imported i: [URL]) {
+        folders = Files.restored(f, current: folders, limit: SavedState.maxFolders)
+        imported = Files.restored(i, current: imported, limit: SavedState.maxImported)
+        let left = Set(f).subtracting(folders).count + Set(i).subtracting(imported).count
+        if left > 0 { notice = "來源已達上限，有 \(left) 個沒有放回" }
+        refreshCounts()
+        reloadPhotos()
     }
 
     func clearMissing() {
@@ -401,9 +441,8 @@ final class AppModel {
         }
     }
 
-    /// Lists the photos of the current view in the background, keeping the ticks of those already known.
+    /// Lists the photos of the current view in the background, keeping the ticks and marks of those already known.
     func reloadPhotos() {
-        for p in photos { checkedState[p.url] = p.checked }
         let v = view, fs = folders, imp = imported
         listTask?.cancel()
         listTask = Task.detached(priority: .userInitiated) { [weak self] in
@@ -423,24 +462,33 @@ final class AppModel {
             urls = Array(urls.prefix(AppModel.maxPhotos))
             if Task.isCancelled { return }
             guard let model = self else { return }
-            await MainActor.run { model.show(urls, total: total) }
+            await MainActor.run { if !Task.isCancelled { model.show(urls, total: total) } }
         }
     }
 
     private func show(_ urls: [URL], total: Int) {
+        listTask = nil
         let wasEmpty = photos.isEmpty
+        memory.setTicks(currentTicks)                           // now, not when the listing started: ticks go on meanwhile
+        let known = Dictionary(photos.map { ($0.url, $0) }, uniquingKeysWith: { a, _ in a })
         photos = urls.map { u in
-            var item = PhotoItem(url: u)
-            item.checked = checkedState[u] ?? true
+            var item = known[u] ?? PhotoItem(url: u)            // with its thumbnail; `loadThumbs` refreshes it
+            item.checked = memory.ticked(u)
+            item.mark = memory.mark(u)
             return item
         }
         let noSource = folders.isEmpty && imported.isEmpty
-        status = photos.isEmpty ? (noSource ? "" : "這裡沒有可用的照片")
+        status = !notice.isEmpty ? notice : photos.isEmpty ? (noSource ? "" : "這裡沒有可用的照片")
             : total > photos.count ? "共 \(total) 張，只載入前 \(photos.count) 張（上限）；請改選單一資料夾"
             : ""
+        notice = ""
         if selected == nil || !photos.contains(where: { $0.url == selected }) { selected = photos.first?.url }
         if photos.isEmpty {
-            preview = nil; previewSource = nil
+            previewSource = nil
+            previewURL = nil
+            slowTask?.cancel()
+            previewSlow = false
+            schedulePreview()
             previewNote = noSource ? Self.emptyNote : "這裡沒有 JPEG / PNG / TIFF / HEIC 照片"
         } else if wasEmpty {
             previewNote = Self.loadingNote
@@ -450,14 +498,17 @@ final class AppModel {
 
     private func loadThumbs() {
         let urls = photos.map(\.url)
-        Task.detached(priority: .utility) { [weak self] in
+        thumbTask?.cancel()
+        thumbTask = Task.detached(priority: .utility) { [weak self] in
             for url in urls {
-                guard let cg = ThumbCache.thumbnail(for: url, maxEdge: 360) else { continue }
-                let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+                if Task.isCancelled { return }
+                let img = ThumbCache.thumbnail(for: url, maxEdge: 360)
+                    .map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
                 guard let model = self else { return }
                 await MainActor.run {
                     guard let i = model.photos.firstIndex(where: { $0.url == url }) else { return }
                     model.photos[i].thumb = img
+                    model.photos[i].unreadable = img == nil
                 }
             }
         }
@@ -478,7 +529,7 @@ final class AppModel {
         presetName = Presets.placeholder
         styleBase = nil
         for i in photos.indices { photos[i].checked = true; photos[i].mark = .none }
-        checkedState = [:]
+        memory = PhotoMemory()
         zoom = 1
         status = "已重設：只加白邊（⌘Z 可復原）"
     }
@@ -495,7 +546,11 @@ final class AppModel {
 
     private func snapshot(checks: Bool) -> Snapshot {
         Snapshot(settings: settings, preset: presetName, styleBase: styleBase,
-                 checked: checks ? photos.reduce(into: checkedState) { $0[$1.url] = $1.checked } : nil)
+                 checked: checks ? memory.ticks.merging(currentTicks) { $1 } : nil)
+    }
+
+    private var currentTicks: [URL: Bool] {
+        Dictionary(photos.map { ($0.url, $0.checked) }, uniquingKeysWith: { a, _ in a })
     }
 
     /// The setting the text field or the colour picker is changing; nil for any other change.
@@ -530,8 +585,8 @@ final class AppModel {
         styleBase = s.styleBase
         presetName = presetNames.contains(s.preset) ? s.preset : Presets.placeholder    // it may be deleted by now
         if let checked = s.checked {
-            checkedState = checked
-            for i in photos.indices { photos[i].checked = checked[photos[i].url] ?? true }
+            memory.restoreTicks(checked)
+            for i in photos.indices { photos[i].checked = memory.ticked(photos[i].url) }
         }
     }
 
@@ -558,6 +613,13 @@ final class AppModel {
     func toggleSelectedChecked() {
         guard let i = photos.firstIndex(where: { $0.url == selected }) else { return }
         photos[i].checked.toggle()
+    }
+
+    /// Selects the next photo whose export failed, starting again from the first one.
+    func selectNextFailed() {
+        let at = photos.firstIndex { $0.url == selected } ?? -1
+        let failed = photos.indices.filter { photos[$0].mark == .failed }
+        if let i = failed.first(where: { $0 > at }) ?? failed.first { selected = photos[i].url }
     }
 
     func reveal(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
@@ -695,8 +757,7 @@ final class AppModel {
             ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
             guard let small = ctx.makeImage() else { return [] }
             return todo.compactMap { n in
-                guard let lut = LUTStore.load(n) else { return nil }
-                let out = lut.apply(to: small, intensity: 1)
+                guard let out = try? LUTStore.load(n)?.apply(to: small, intensity: 1) else { return nil }
                 return (n, NSImage(cgImage: out, size: NSSize(width: w, height: h)))
             }
         }.value
@@ -774,24 +835,31 @@ final class AppModel {
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [UTType(filenameExtension: CubeLUT.fileExtension) ?? .data]
         guard panel.runModal() == .OK else { return }
-        let fm = FileManager.default, dir = LUTStore.dir
+        let urls = Array(panel.urls.prefix(200)), dir = LUTStore.dir
+        Task {
+            let (added, bad, existed) = await Task.detached(priority: .userInitiated) { Self.copyLUTs(urls, to: dir) }.value
+            refreshLUTs()
+            if settings.lutName.isEmpty, let first = added.first { settings.lutName = first }
+            var parts = ["加入 \(added.count) 個 LUT"]
+            if existed > 0 { parts.append("\(existed) 個同名已存在（未覆蓋）") }
+            if bad > 0 { parts.append("\(bad) 個不是可用的 3D .cube") }
+            status = parts.joined(separator: "，")
+        }
+    }
+
+    private nonisolated static func copyLUTs(_ urls: [URL], to dir: URL) -> (added: [String], bad: Int, existed: Int) {
+        let fm = FileManager.default
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         var added: [String] = [], bad = 0, existed = 0
-        for url in panel.urls.prefix(200) {
+        for url in urls {
             // write the very bytes that were checked; .withoutOverwriting never replaces a file there
             guard let data = try? CubeLUT.read(url: url), (try? CubeLUT.parse(data)) != nil,
                   let dest = LUTLibrary.url(for: url.lastPathComponent, in: dir) else { bad += 1; continue }
             if fm.fileExists(atPath: dest.path) { existed += 1; continue }
             if (try? data.write(to: dest, options: .withoutOverwriting)) != nil { added.append(dest.lastPathComponent) } else { bad += 1 }
         }
-        refreshLUTs()
-        if settings.lutName.isEmpty, let first = added.first { settings.lutName = first }
-        var parts = ["加入 \(added.count) 個 LUT"]
-        if existed > 0 { parts.append("\(existed) 個同名已存在（未覆蓋）") }
-        if bad > 0 { parts.append("\(bad) 個不是可用的 3D .cube") }
-        status = parts.joined(separator: "，")
+        return (added, bad, existed)
     }
-
 
     func exportStyle() {
         let panel = NSSavePanel()
@@ -800,8 +868,12 @@ final class AppModel {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let payload: [String: Any] = ["format": "ig-border-style", "version": 1, "name": "",
                                       "style": effectiveStyle.json, "settings": [String: Any]()]
-        if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) {
-            try? data.write(to: url, options: .atomic)
+        do {
+            try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+                .write(to: url, options: .atomic)
+            status = "已匯出樣式"
+        } catch {
+            status = "樣式無法寫入這個位置，沒有匯出"
         }
     }
 
@@ -847,16 +919,28 @@ final class AppModel {
     private func loadPreviewSource() { if let url = selected { loadPreviewSource(edge: max(1800, min(6000, neededEdge * 5 / 4)), url: url) } }
 
     private func loadPreviewSource(edge: Int, url: URL) {
-        Task.detached(priority: .userInitiated) { [weak self] in
+        loadTask?.cancel()                      // a smaller load that ends late must not replace this one
+        if url != previewURL { previewNote = Self.loadingNote }      // an error there is about the photo before
+        slowTask?.cancel()
+        slowTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            if !Task.isCancelled { self?.previewSlow = true }
+        }
+        loadTask = Task.detached(priority: .userInitiated) { [weak self] in
+            if Task.isCancelled { return }                  // holding an arrow key: this photo is passed already
             let img = try? Renderer.loadPreview(url: url, maxEdge: edge)
+            if Task.isCancelled { return }
             let info = ExifReader.read(url: url)
             guard let model = self else { return }
             await MainActor.run {
-                guard model.selected == url else { return }
+                guard !Task.isCancelled, model.selected == url else { return }
+                model.slowTask?.cancel()
+                model.previewSlow = false
                 model.previewSource = img
+                model.previewURL = url
                 model.previewSourceEdge = edge
                 model.previewInfo = info
-                model.previewNote = img == nil ? "讀不到這張照片" : ""
+                model.previewNote = img == nil ? "讀不到這張照片：檔案可能已損壞、被移走，或格式不支援" : Self.loadingNote
                 model.schedulePreview()
             }
         }
@@ -864,9 +948,10 @@ final class AppModel {
 
     func schedulePreview() {
         previewTask?.cancel()
-        guard let src = previewSource else { return }
+        guard let src = previewSource else { preview = nil; return }
         let s = settings, info = previewInfo, res = resources
-        let options = showOriginal ? s.renderOptions(lut: nil) : s.renderOptions
+        let original = showOriginal
+        let options = original ? s.renderOptions(lut: nil) : s.renderOptions
         let target = CGSize(width: previewTarget.width * zoom, height: previewTarget.height * zoom)
         let scale = max(1, NSScreen.main?.backingScaleFactor ?? 2)
         previewTask = Task.detached(priority: .userInitiated) { [weak self] in
@@ -874,13 +959,24 @@ final class AppModel {
             if Task.isCancelled { return }
             var footer: FooterSpec?
             if s.footerOn { footer = FooterSpec(options: s.footerOptions, info: info, resources: res) }
-            guard var out = try? Renderer.render(src, options: options, footer: footer, resources: res),
-                  !Task.isCancelled else { return }
-            out = Renderer.fitted(out, into: target)        // reduced once, with a good filter, to the screen pixels
-            let img = NSImage(cgImage: out, size: NSSize(width: Double(out.width) / scale,
+            var img: NSImage?, note = ""
+            do {
+                let full = try Renderer.render(src, options: options, footer: footer, resources: res)
+                if Task.isCancelled { return }
+                let out = Renderer.fitted(full, into: target)   // reduced once, with a good filter, to the screen pixels
+                img = NSImage(cgImage: out, size: NSSize(width: Double(out.width) / scale,
                                                          height: Double(out.height) / scale))
+            } catch {                                       // no picture: the one before is another photo's
+                note = "無法產生這張照片的預覽：\((error as? RenderError)?.userMessage ?? "未知錯誤")"
+            }
             guard let model = self else { return }
-            await MainActor.run { model.preview = img }
+            let (shown, why) = (img, note)
+            await MainActor.run {
+                guard !Task.isCancelled else { return }
+                model.preview = shown
+                model.previewNote = model.selected == model.previewURL ? why : Self.loadingNote
+                model.previewIsOriginal = original
+            }
         }
     }
 
@@ -922,7 +1018,10 @@ final class AppModel {
     }
 
     /// Something modal is going on: adding sources or changing the selection now would change what is exported.
-    var busy: Bool { exporting || planning || overwritePrompt != nil }
+    var busy: Bool { stage.unfinished }
+    var stage: ExportStage {
+        exporting ? .exporting : planning ? .planning : overwritePrompt != nil ? .asking : .idle
+    }
 
     /// Checks the rules, then works out in the background where each photo goes (its own earlier output, or a
     /// new name: see `ExportPlan`), asks about earlier outputs when 既有檔案 is 每次詢問, and runs.
@@ -936,7 +1035,8 @@ final class AppModel {
             status = "輸出資料夾不能和來源資料夾相同或互相包含"
             return
         }
-        let policy = existingFiles, fingerprint = settings.fingerprintSource
+        // as they are now: the panel stays usable while the output folder is checked
+        let policy = existingFiles, settings = self.settings, fingerprint = settings.fingerprintSource
         plan(items, out: out) { [weak self] entries, index in
             guard let self else { return }
             if policy == .ask {
@@ -950,11 +1050,11 @@ final class AppModel {
                 if existing > 0 {
                     self.overwritePrompt = OverwritePrompt(existing: existing, different: different,
                                                            numbered: self.numberedCount(items, entries), legacy: legacy,
-                                                           items: items, out: out)
+                                                           items: items, out: out, settings: settings)
                     return
                 }
             }
-            self.run(items: items, entries: entries, out: out, policy: policy == .ask ? .skip : policy)
+            self.run(items: items, entries: entries, out: out, policy: policy == .ask ? .skip : policy, settings: settings)
         }
     }
 
@@ -963,6 +1063,7 @@ final class AppModel {
     func resolveOverwrite(_ choice: ExistingFiles?) {
         let prompt = overwritePrompt
         overwritePrompt = nil
+        if choice == nil { status = "已取消，沒有匯出任何照片" }
         guard let choice, choice != .ask, let prompt, !exporting, !planning else { return }
         let items = prompt.items, out = prompt.out
         guard !Self.conflicts(items, folders, out) else {
@@ -970,7 +1071,7 @@ final class AppModel {
             return
         }
         plan(items, out: out) { [weak self] entries, _ in
-            self?.run(items: items, entries: entries, out: out, policy: choice)
+            self?.run(items: items, entries: entries, out: out, policy: choice, settings: prompt.settings)
         }
     }
 
@@ -987,7 +1088,7 @@ final class AppModel {
             await MainActor.run {
                 guard let model = self else { return }
                 model.planning = false
-                model.status = "待機中"
+                model.status = ""
                 then(entries, index)
             }
         }
@@ -997,13 +1098,15 @@ final class AppModel {
         zip(items, entries).filter { !$1.own && $1.name != Files.outputName(for: $0.url) }.count
     }
 
-    private func run(items: [PhotoItem], entries: [ExportEntry], out: URL, policy: ExistingFiles) {
+    private func run(items: [PhotoItem], entries: [ExportEntry], out: URL, policy: ExistingFiles, settings s: Settings) {
         exporting = true
         progress = 0
-        for i in photos.indices where photos[i].checked { photos[i].mark = .none }
-        let s = settings, res = resources, key = sourceKey, cache = sourceIDs
+        memory.startExport(of: items.map(\.url))
+        for i in photos.indices { photos[i].mark = memory.mark(photos[i].url) }
+        let res = resources, key = sourceKey, cache = sourceIDs
         // the LUT is read once here: replacing its file during the export changes neither the look nor the signature
         let lut = s.activeLUT, options = s.renderOptions(lut: lut), fingerprint = s.fingerprintSource(lut: lut)
+        let lutMissing = lut == nil && !s.lutName.isEmpty && s.lutIntensity > 0
         let reserved = Set(entries.map { $0.name.lowercased() })
         let actions = entries.map { ExportPlan.action(for: $0, policy: policy) }
         exportTask = Task.detached(priority: .userInitiated) { [weak self] in
@@ -1012,23 +1115,27 @@ final class AppModel {
             var stopped = false
             for (n, ((item, entry), action)) in zip(zip(items, entries), actions).enumerated() {
                 if Task.isCancelled { stopped = true; break }
-                var mark = PhotoItem.Mark.done
+                var mark = ExportMark.done
                 if action == .skip {
                     skipped += 1; mark = .skipped
                 } else {
                     do {
-                        let photo = try Renderer.load(url: item.url)
-                        var footer: FooterSpec?
-                        if s.footerOn {
-                            footer = FooterSpec(options: s.footerOptions, info: ExifReader.read(url: item.url),
-                                                resources: res)
+                        // only the finished canvas outlives this: the photo at full size need not wait for the JPEG
+                        let canvas = try autoreleasepool {
+                            let photo = try Renderer.load(url: item.url)
+                            var footer: FooterSpec?
+                            if s.footerOn {
+                                footer = FooterSpec(options: s.footerOptions, info: ExifReader.read(url: item.url),
+                                                    resources: res)
+                            }
+                            return Renderer.fitted(try Renderer.render(photo, options: options, footer: footer,
+                                                                       resources: res), into: s.outputBox)
                         }
-                        let canvas = Renderer.fitted(try Renderer.render(photo, options: options, footer: footer,
-                                                                         resources: res), into: s.outputBox)
                         let sig = OutputSignature.make(source: item.url, settings: fingerprint)
                         let source = entry.source.isEmpty ? cache.id(for: item.url, key: key) : entry.source
                         let exif = s.keepExif
-                            ? ExifCarry.segment(from: item.url, width: canvas.width, height: canvas.height) : nil
+                            ? ExifCarry.segment(from: item.url, width: canvas.width, height: canvas.height,
+                                                space: canvas.colorSpace) : nil
                         let data = try Renderer.encodeJPEG(canvas, quality: options.quality, signature: sig,
                                                            source: source, exif: exif)
                         let base = out.appendingPathComponent(Files.outputName(for: item.url))
@@ -1066,6 +1173,7 @@ final class AppModel {
                 let p = Double(n + 1) / Double(items.count), m = mark
                 guard let model = self else { return }
                 await MainActor.run {
+                    model.memory.setMark(m, for: item.url)
                     if let i = model.photos.firstIndex(where: { $0.url == item.url }) { model.photos[i].mark = m }
                     model.progress = p
                     model.status = "匯出中 \(n + 1) / \(items.count)"
@@ -1078,6 +1186,7 @@ final class AppModel {
                 model.exporting = false
                 var notes: [String] = []
                 if c > 0 { notes.append("\(c) 張自動改名") }
+                if lutMissing { notes.append("找不到 LUT，沒有套用底片風格") }
                 if nb > 0 { notes.append("\(nb) 張因已有同名檔案而加上編號") }
                 model.lastExportDir = d > 0 ? out : nil
                 model.status = (halted ? "已停止，已完成 \(d) 張、未處理 \(items.count - d - sk - f) 張" : "完成 \(d) 張") + (notes.isEmpty ? "" : "（" + notes.joined(separator: "，") + "）")
@@ -1090,6 +1199,12 @@ final class AppModel {
     }
 
     func stopExport() { exportTask?.cancel() }
+
+    /// Stops after the photo being written, and returns once that one is finished: no half file is left behind.
+    func finishExport() async {
+        stopExport()
+        await exportTask?.value
+    }
 }
 
 /// Source IDs by path, size and modification time: reading the metadata of thousands of photos again each time

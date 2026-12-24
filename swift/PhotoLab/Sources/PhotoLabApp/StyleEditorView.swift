@@ -9,7 +9,7 @@ let tokenLabels: [(token: String, label: String)] = [
 
 private let tokenSymbols: [String: String] = [
     "logo": "seal", "brand": "seal", "model": "camera", "model_auto": "camera", "brand_model": "camera",
-    "lens": "camera.aperture", "focal": "scope", "aperture": "circle.dashed", "shutter": "timer", "iso": "sun.max",
+    "lens": "circle.circle", "focal": "scope", "aperture": "camera.aperture", "shutter": "timer", "iso": "sun.max",
     "exposure": "slider.horizontal.3", "date": "calendar", "custom": "text.alignleft",
 ]
 
@@ -39,6 +39,7 @@ struct StyleEditorView: View {
             VStack(alignment: .leading, spacing: Paper.gap + 4) {
                 header
                 previewStrip
+                if strip != nil, model.previewInfo == PhotoInfo() { NoCameraInfoNote() }
                 HStack(alignment: .top, spacing: Paper.gap) {
                     ForEach(Self.blockNames, id: \.self) { name in blockCard(name) }
                 }
@@ -53,10 +54,11 @@ struct StyleEditorView: View {
         .background(Paper.bg)
         // the window would start with the custom text selected, where one stray key replaces it
         .onAppear { DispatchQueue.main.async { NSApp.windows.first { $0.title == "樣式編輯器" }?.makeFirstResponder(nil) } }
-        .task(id: StripKey(settings: model.settings, photo: model.selected)) {
+        .task(id: StripKey(settings: model.settings, photo: model.previewURL)) {     // the photo that is loaded, not the picked one
             try? await Task.sleep(nanoseconds: 60_000_000)
             if Task.isCancelled { return }
-            strip = await model.renderStrip()
+            let new = await model.renderStrip()
+            if !Task.isCancelled { strip = new }
         }
     }
 
@@ -120,7 +122,7 @@ struct StyleEditorView: View {
 
     private func trayItem(_ token: String, _ label: String, on: Bool) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: on ? "checkmark" : tokenSymbols[token] ?? "text.alignleft").font(.system(size: 11)).frame(width: 14)
+            Image(systemName: on ? "checkmark" : tokenSymbols[token] ?? "text.alignleft").font(Paper.glyph).frame(width: 14)
             Text(label)
         }
         .foregroundStyle(on ? Paper.onInk : Paper.ink)
@@ -204,7 +206,7 @@ struct StyleEditorView: View {
         return VStack(alignment: .leading, spacing: Paper.inner) {
             HStack(spacing: 6) {
                 HStack(spacing: 6) {     // the handle: drag it onto another block to swap the two
-                    Image(systemName: "line.3.horizontal").font(.system(size: 11)).foregroundStyle(Paper.muted)
+                    Image(systemName: "line.3.horizontal").font(Paper.glyph).foregroundStyle(Paper.muted)
                     Text(blockTitles[name] ?? name).font(.system(size: 14, weight: .bold)).fixedSize()
                     Spacer(minLength: 0)
                 }
@@ -216,10 +218,10 @@ struct StyleEditorView: View {
 
             if blk.logo == "left" && !blk.lines.contains(where: { $0.items.contains("logo") }) {      // set by the built-in looks: the logo stands left of the whole text block
                 HStack(spacing: 6) {
-                    Image(systemName: "seal").font(.system(size: 11))
+                    Image(systemName: "seal").font(Paper.glyph)
                     Text("品牌 logo（整塊文字左側）")
                     Button { model.editStyle { $0.modify(name) { $0.logo = "none" } } } label: {
-                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                        chipIcon("xmark")
                     }
                     .buttonStyle(.plain).foregroundStyle(Paper.muted).accessibilityLabel("移除 logo")
                     .help("移除；要放回去，點一行再點「品牌 logo」")
@@ -280,6 +282,7 @@ struct StyleEditorView: View {
             let key = "\(s.block):\(s.line)"
             if on { endTarget = key } else if endTarget == key { endTarget = nil }
         }
+        .animation(Paper.quick, value: on)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(blockTitles[s.block] ?? "")第 \(s.line + 1) 行")
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
@@ -289,11 +292,16 @@ struct StyleEditorView: View {
     private func sizeButton(_ block: String, _ li: Int, _ ln: StyleLine, _ step: Int, _ symbol: String,
                             _ label: String) -> some View {
         Button { model.editStyle { _ = $0.resizeLine(block, line: li, by: step) } } label: {
-            Image(systemName: symbol).font(.system(size: 10, weight: .bold)).frame(width: 10, height: 12)
+            Image(systemName: symbol).font(Paper.mark).frame(width: 10, height: 12)
         }
         .buttonStyle(PaperButtonStyle(compact: true))
         .disabled(ln.size == (step < 0 ? FooterStyle.sizeRange.lowerBound : FooterStyle.sizeRange.upperBound))
         .help("這一行的字\(label) 5%").accessibilityLabel("字級\(label)，目前 \(ln.size)%")
+    }
+
+    /// The whole height of the chip takes the click, not only the small drawing.
+    private func chipIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(Paper.mark).frame(width: 16, height: Paper.compactHeight).contentShape(Rectangle())
     }
 
     private func chip(_ block: String, _ li: Int, _ ii: Int, _ token: String, count: Int) -> some View {
@@ -301,18 +309,18 @@ struct StyleEditorView: View {
         let selected = selection == id
         return HStack(spacing: 6) {
             if selected && ii > 0 {
-                Button { move(block, li, ii, -1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain).accessibilityLabel("往前移")
+                Button { move(block, li, ii, -1) } label: { chipIcon("chevron.left") }.buttonStyle(.plain).accessibilityLabel("往前移").help("往前移")
             }
-            Image(systemName: tokenSymbols[token] ?? "text.alignleft").font(.system(size: 11))
+            Image(systemName: tokenSymbols[token] ?? "text.alignleft").font(Paper.glyph).frame(width: 14)
             Text((Self.trayTokens + tokenLabels).first { $0.token == token }?.label ?? token)
             if selected && ii < count - 1 {
-                Button { move(block, li, ii, 1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain).accessibilityLabel("往後移")
+                Button { move(block, li, ii, 1) } label: { chipIcon("chevron.right") }.buttonStyle(.plain).accessibilityLabel("往後移").help("往後移")
             }
             Button {
                 model.editStyle { $0.modify(block) { $0.lines[li].items.remove(at: ii) } }
                 selection = nil
-            } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
-            .buttonStyle(.plain).foregroundStyle(Paper.muted).accessibilityLabel("移除這個項目")
+            } label: { chipIcon("xmark") }
+            .buttonStyle(.plain).foregroundStyle(Paper.muted).accessibilityLabel("移除這個項目").help("移除這個項目")
         }
         .padding(.horizontal, 10).frame(height: Paper.compactHeight)
         .background(selected ? Paper.fill : Paper.surface, in: RoundedRectangle(cornerRadius: Paper.controlRadius))
@@ -379,7 +387,7 @@ struct StyleEditorView: View {
         var new = old
         let ok = op(&new)
         if ok && new != old {       // a refused or pointless drop must not turn a built-in style into a custom one
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { model.editStyle { $0 = new } }
+            withAnimation(Paper.smooth) { model.editStyle { $0 = new } }
         }
         selection = nil
         dropTarget = nil

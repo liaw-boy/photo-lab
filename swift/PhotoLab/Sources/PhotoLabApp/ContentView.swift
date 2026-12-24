@@ -36,41 +36,50 @@ struct ContentView: View {
         .background(Paper.bg)
     }
 
+    private var dropHint: some View {
+        RoundedRectangle(cornerRadius: Paper.radius)
+            .strokeBorder(Paper.ink, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
+            .background(Paper.ink.opacity(0.06))
+            .overlay(Text("放開以加入資料夾或照片").font(.system(size: 18, weight: .bold))
+                .padding(.horizontal, 18).padding(.vertical, 10)
+                .background(Paper.surface, in: Capsule())
+                .overlay(Capsule().stroke(Paper.ink, lineWidth: Paper.line)))
+            .padding(6)
+            .allowsHitTesting(false)
+    }
+
+    private var mainColumn: some View {
+        VStack(spacing: 0) {
+            previewArea
+            splitter
+            actionBar
+            thumbStrip
+        }
+        .background(Paper.bg)
+    }
+
     private var window: some View {
         HStack(spacing: 0) {
             settingsColumn
-            VStack(spacing: 0) {
-                previewArea
-                splitter
-                actionBar
-                thumbStrip
-            }
-            .background(Paper.bg)
+            mainColumn
         }
         .frame(minWidth: 1100, minHeight: 700)
         .toggleStyle(PaperCheckboxStyle())
         .onChange(of: showSavePreset) { _, open in model.namingPreset = open }
         .onChange(of: dialogOpen) { _, open in model.dialogOpen = open }
-        .sheet(isPresented: $showSources) { SourceManagerView(model: model) }
-        .dropDestination(for: URL.self) { urls, _ in
-            let files = urls.filter(\.isFileURL)
-            guard !files.isEmpty, !model.busy, !dialogOpen else { return false }
-            model.add(urls: files)
-            return true
-        } isTargeted: { dropTargeted = $0 }
+        .sheet(isPresented: $showSources) { SourceManagerView(model: model).respectReduceMotion() }
+        .dropDestination(for: URL.self) { urls, _ in dropped(urls) } isTargeted: { dropTargeted = $0 }
         .overlay {
-            if dropTargeted {
-                RoundedRectangle(cornerRadius: Paper.radius)
-                    .strokeBorder(Paper.ink, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
-                    .background(Paper.ink.opacity(0.06))
-                    .overlay(Text("放開以加入資料夾或照片").font(.system(size: 18, weight: .bold))
-                        .padding(.horizontal, 18).padding(.vertical, 10)
-                        .background(Paper.surface, in: Capsule())
-                        .overlay(Capsule().stroke(Paper.ink, lineWidth: Paper.line)))
-                    .padding(6)
-                    .allowsHitTesting(false)
-            }
+            if dropTargeted { dropHint }
         }
+        .animation(Paper.quick, value: dropTargeted)
+    }
+
+    private func dropped(_ urls: [URL]) -> Bool {
+        let files = urls.filter(\.isFileURL)
+        guard !files.isEmpty, !model.busy, !dialogOpen else { return false }
+        model.add(urls: files)
+        return true
     }
 
     private var presetDialogs: some View {
@@ -108,11 +117,13 @@ struct ContentView: View {
             DialogButton(label: "取消", role: .cancel),
             DialogButton(label: "刪除", role: .destructive) { model.deletePreset(model.presetName) },
         ])
-        .paperDialog("來源金鑰", isPresented: Binding(get: { model.startupWarning != nil },
+        .paperDialog("啟動提醒", isPresented: Binding(get: { model.startupWarning != nil },
                                                     set: { if !$0 { model.startupWarning = nil } }),
                      message: model.startupWarning ?? "", buttons: [DialogButton(label: "好", role: .primary)])
         .paperDialog("無法儲存", isPresented: Binding(get: { presetError != nil }, set: { if !$0 { presetError = nil } }),
-                     message: presetError ?? "", buttons: [DialogButton(label: "好", role: .primary)])
+                     message: presetError ?? "", buttons: [DialogButton(label: "好", role: .primary) {
+                         if model.presets.count < Presets.maxUser { showSavePreset = true }     // the typed name is still there
+                     }])
         .paperDialog("輸出檔已存在", isPresented: Binding(get: { model.overwritePrompt != nil },
                                                       set: { if !$0 && model.overwritePrompt != nil { model.resolveOverwrite(nil) } }),
                      message: model.overwritePrompt.map(overwriteMessage) ?? "",
@@ -131,11 +142,11 @@ struct ContentView: View {
     }
 
     private func overwriteMessage(_ p: OverwritePrompt) -> String {
-        var t = "有 \(p.existing) 張照片在輸出資料夾裡已有上次的輸出。"
-        t += p.different > 0 ? "其中 \(p.different) 張是用不同的設定做的，或沒有完整寫完。" : "它們的設定與現在相同。"
+        var t = "有 \(p.existing) 張照片已經匯出到這個資料夾過。"
+        t += p.different > 0 ? "其中 \(p.different) 張當時的設定和現在不同，或沒有寫完。" : "當時的設定和現在相同。"
         if p.numbered > 0 { t += "\n另有 \(p.numbered) 張的檔名已被其他檔案使用，會存成 -2、-3…（不會蓋掉它們）。" }
         if p.legacy > 0 { t += "\n其中 \(p.legacy) 張是 1.2 以前的輸出，只能依檔名判斷是否為同一張照片。" }
-        return t + "\n要自動改名（另存為 -2、-3…）、覆蓋，還是略過這些照片上次的輸出？"
+        return t + "\n\n自動改名會另存成 -2、-3…，舊檔保留；覆蓋會換掉舊檔。"
     }
 
     // MARK: left panel
@@ -182,14 +193,24 @@ struct ContentView: View {
             .padding(.bottom, 0)
             presetCard
             PaperSegmented(options: [("邊框與資訊", false), ("底片風格", true)], selection: $lutMode)
-            if lutMode {
-                lutPanel
-            } else {
-                frameCard
-                footerCard
+            Group {
+                if lutMode {
+                    lutPanel
+                } else {
+                    frameCard
+                    footerCard
+                }
             }
+            .transition(Paper.swap)
             outputCard
         }
+        .animation(Paper.smooth, value: panelState)
+    }
+
+    /// What decides which controls the panel shows; a slider or a look changes none of it.
+    private var panelState: [String] {
+        ["\(lutMode)", "\(model.settings.footerOn)", "\(model.settings.rounded)", lutCategory ?? "", lutSub ?? "",
+         "\(model.settings.lutName.isEmpty)", "\(model.lutDownload != nil)"]
     }
 
     private var presetCard: some View {
@@ -233,12 +254,12 @@ struct ContentView: View {
     /// Set once, rarely touched: folded to a one-line summary unless opened.
     private var outputCard: some View {
         PaperCard(title: "匯出設定", symbol: "square.and.arrow.up") {
-            Button { withAnimation(.easeOut(duration: 0.15)) { outputOpen.toggle() } } label: {
+            Button { withAnimation(Paper.smooth) { outputOpen.toggle() } } label: {
                 HStack(spacing: 6) {
                     Text(outputSummary).lineLimit(1).truncationMode(.middle).foregroundStyle(Paper.muted)
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
-                        .rotationEffect(.degrees(outputOpen ? 180 : 0))
+                    Image(systemName: "chevron.right").font(Paper.mark)
+                        .rotationEffect(.degrees(outputOpen ? 90 : 0))
                 }
                 .contentShape(Rectangle())
             }
@@ -334,17 +355,17 @@ struct ContentView: View {
                               systemImage: "chevron.left")
                     }
                     .buttonStyle(.plain).foregroundStyle(Paper.muted).font(.system(size: 12))
-                    if id == "mine" { lutMineList } else if let c = lutGroups.first(where: { $0.id == id }) {
+                    if id == "mine" { lutMineList.transition(Paper.swap) } else if let c = lutGroups.first(where: { $0.id == id }) {
                         let subs = LUTPack.subgroups(of: c, installed: model.lutInstalled)
                         if subs.count > 1, lutSub == nil {
-                            lutSubList(subs)
+                            lutSubList(subs).transition(Paper.swap)
                         } else {
                             let shown = subs.first { $0.id == lutSub } ?? c
-                            lutFilmList(shown)
+                            lutFilmList(shown).transition(Paper.swap)
                         }
                     }
                 } else {
-                    lutCategoryList
+                    lutCategoryList.transition(Paper.swap)
                 }
             }
             .task(id: "\(swatchNames)|\(model.selected?.path ?? "")|\(model.photos.first { $0.url == model.selected }?.thumb != nil)") {
@@ -411,7 +432,7 @@ struct ContentView: View {
             }
             if !model.settings.lutName.isEmpty {
                 if LUTStore.load(model.settings.lutName) == nil {
-                    Text("找不到或無法讀取這個 LUT，匯出時不會套用").font(.system(size: 12)).foregroundStyle(.red)
+                    Text("找不到或無法讀取這個 LUT，匯出時不會套用").font(.system(size: 12)).foregroundStyle(Paper.alert)
                 }
                 HStack {
                     Text("強度").font(.system(size: 12))
@@ -485,6 +506,7 @@ struct ContentView: View {
                         ForEach(film.variants, id: \.name) { v in
                             Button(v.label) { model.settings.lutName = v.name }
                                 .buttonStyle(PaperButtonStyle(filled: v.name == model.settings.lutName, compact: true))
+                                .accessibilityAddTraits(v.name == model.settings.lutName ? .isSelected : [])
                                 .help("曝光／色溫變化：− 較暗、+ 較亮，冷／暖為色調")
                         }
                     }
@@ -535,10 +557,11 @@ struct ContentView: View {
 
     private func lutRow(_ title: String, detail: String, on: Bool, swatch: NSImage? = nil, opens: Bool = false,
                         action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let keyed = on && !opens && filmsFocused        // where ↑ ↓ start from
+        return Button(action: action) {
             HStack(spacing: 8) {
                 if !opens {
-                    Image(systemName: on ? "largecircle.fill.circle" : "circle").font(.system(size: 11))
+                    Image(systemName: on ? "largecircle.fill.circle" : "circle").font(Paper.glyph)
                         .foregroundStyle(on ? Paper.ink : Paper.muted)
                 }
                 if let swatch {
@@ -548,13 +571,15 @@ struct ContentView: View {
                 Text(title).fontWeight(on ? .semibold : .regular).lineLimit(1)
                 Spacer()
                 Text(detail).font(.system(size: 12)).foregroundStyle(Paper.muted)
-                if opens { Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Paper.muted) }
+                if opens { Image(systemName: "chevron.right").font(Paper.mark).foregroundStyle(Paper.muted) }
             }
             .padding(.horizontal, 10).frame(height: swatch == nil ? 30 : 40)
             .contentShape(Rectangle())
             .background(on ? Paper.ink.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: Paper.controlRadius))
-            .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink.opacity(0.2), lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius)
+                .stroke(Paper.ink.opacity(keyed ? 1 : 0.2), lineWidth: keyed ? Paper.line : 0.5))
             .modifier(PaperHover(active: !on))
+            .animation(Paper.quick, value: on)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -580,10 +605,12 @@ struct ContentView: View {
         PaperCard(title: "相機資訊", symbol: "camera") {
             Toggle("在底部顯示相機參數", isOn: $model.settings.footerOn).toggleStyle(PaperSwitchStyle())
             if model.settings.footerOn {
+                if model.preview != nil, model.previewInfo == PhotoInfo() { NoCameraInfoNote() }
                 FlowLayout(spacing: 6) {
                     ForEach(Presets.footerLooks, id: \.name) { look in
                         Button(look.name) { model.applyLook(look.name) }
                             .buttonStyle(PaperButtonStyle(filled: activeLook == look.name, compact: true))
+                            .accessibilityAddTraits(activeLook == look.name ? .isSelected : [])
                     }
                 }
                 Button { openWindow(id: "style-editor") } label: {
@@ -599,9 +626,9 @@ struct ContentView: View {
                 PaperMenu(title: "日期格式", options: Settings.dateFormats, selection: $model.settings.dateFormat)
                     .disabled(model.settings.layout == "logo")
                 VStack(alignment: .leading, spacing: 8) {
-                    Button { withAnimation(.easeInOut(duration: 0.18)) { advancedOpen.toggle() } } label: {
+                    Button { withAnimation(Paper.smooth) { advancedOpen.toggle() } } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
+                            Image(systemName: "chevron.right").font(Paper.mark)
                                 .rotationEffect(.degrees(advancedOpen ? 90 : 0))
                             Text(advancedOpen ? "進階" : "進階（字體、顏色、大小…）")
                                 .font(.system(size: 13, weight: .semibold))
@@ -610,6 +637,7 @@ struct ContentView: View {
                         .contentShape(Rectangle())      // the whole row is the hit area, not only the arrow
                     }
                     .buttonStyle(.plain)
+                    .accessibilityValue(advancedOpen ? "已展開" : "已收合")
                     if advancedOpen { advancedControls }
                 }
             }
@@ -709,79 +737,116 @@ struct ContentView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: Paper.radius).fill(Paper.canvas)
                 if let img = model.preview {
-                    ScrollView([.horizontal, .vertical], showsIndicators: model.zoom > 1.01) {
-                        Image(nsImage: img).interpolation(.high).antialiased(true)
-                            .frame(minWidth: geo.size.width - 4, minHeight: geo.size.height - 4)
-                            .scaleEffect(pinch)
-                    }
-                    .defaultScrollAnchor(.center)
-                    .gesture(MagnifyGesture()
-                        .updating($pinch) { value, state, _ in state = value.magnification }
-                        .onEnded { v in
-                            model.zoom = min(AppModel.zoomRange.upperBound,
-                                             max(AppModel.zoomRange.lowerBound, model.zoom * v.magnification))
-                        })
-                    .onTapGesture(count: 2) { model.zoom = model.zoom > 1.01 ? 1 : 2.5 }
-                    .clipShape(RoundedRectangle(cornerRadius: Paper.radius))
+                    previewPhoto(img, in: geo.size)
                 } else {
-                    let empty = model.photos.isEmpty && model.previewNote != AppModel.loadingNote
-                    VStack(spacing: 14) {
-                        if empty {
-                            Image(systemName: "photo.on.rectangle.angled").font(.system(size: 40)).accessibilityHidden(true)
-                        }
-                        Text(model.previewNote).multilineTextAlignment(.center)
-                        if empty {
-                            HStack(spacing: Paper.inner) {
-                                Button("加入資料夾…") { model.chooseFolder() }.buttonStyle(PaperButtonStyle(filled: true)).help("⌘O")
-                                Button("匯入照片…") { model.choosePhotos() }.buttonStyle(PaperButtonStyle()).help("⇧⌘O")
-                            }
-                            .disabled(model.busy)
-                        }
-                    }
-                    .foregroundStyle(Paper.muted).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    emptyPreview
                 }
             }
+            .overlay(alignment: .top) {
+                if model.previewSlow, model.preview != nil {
+                    readingNote
+                }
+            }
+            .animation(Paper.quick, value: model.previewSlow)
             .onAppear { updateTarget(geo.size) }
             .onChange(of: geo.size) { _, new in updateTarget(new) }
         }
-            // below the photo, not over it: a floating bar hid the footer being checked
-            HStack {
-                Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward") }
-                    .buttonStyle(PaperButtonStyle(compact: true)).accessibilityLabel("復原").help("復原設定（⌘Z）")
-                    .disabled(!model.canUndo)
-                Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward") }
-                    .buttonStyle(PaperButtonStyle(compact: true)).accessibilityLabel("重做").help("重做（⇧⌘Z）")
-                    .disabled(!model.canRedo)
-                Text(model.selected?.lastPathComponent ?? "").font(.system(size: 12)).foregroundStyle(Paper.muted)
-                    .lineLimit(1).truncationMode(.middle)
-                Spacer()
-                if model.preview != nil, model.settings.lutIntensity > 0, LUTStore.load(model.settings.lutName) != nil {
-                    // press and hold, as in most photo editors: release to go back to the look
-                    Label("按住看原圖", systemImage: "square.split.2x1")
-                        .font(.system(size: 12)).padding(.horizontal, 10).frame(height: 26)
-                        .foregroundStyle(model.showOriginal ? Paper.surface : Paper.ink)
-                        .background(model.showOriginal ? Paper.ink : Paper.surface,
-                                    in: RoundedRectangle(cornerRadius: Paper.controlRadius))
-                        .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink, lineWidth: Paper.thin))
-                        .onLongPressGesture(minimumDuration: 0, maximumDistance: 50,
-                                            pressing: { model.showOriginal = $0 }, perform: {})
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityValue(model.showOriginal ? "顯示原圖" : "顯示底片效果")
-                        .accessibilityAction { model.showOriginal.toggle() }
-                        .onDisappear { model.showOriginal = false }   // a press cut short must not leave the look off
-                        .help("按住滑鼠（或在照片列按住 \\ 鍵）比較套用底片前的樣子")
-                }
-                zoomBar.fixedSize().opacity(model.preview == nil ? 0 : 1).disabled(model.preview == nil)
-            }
+            previewBar      // below the photo, not over it: a floating bar hid the footer being checked
         }
         .padding(.horizontal, Paper.gap + 2)
         .padding(.top, Paper.gap)
         .padding(.bottom, Paper.inner)
     }
 
+    private func previewPhoto(_ img: NSImage, in size: CGSize) -> some View {
+        ScrollView([.horizontal, .vertical], showsIndicators: model.zoom > 1.01) {
+            ZStack {
+                Image(nsImage: img).interpolation(.high).antialiased(true)
+                    .id(model.previewIsOriginal).transition(.opacity)
+            }
+            .animation(Paper.quick, value: model.previewIsOriginal)
+            .frame(minWidth: size.width - 4, minHeight: size.height - 4)
+            .scaleEffect(pinch)
+        }
+        .defaultScrollAnchor(.center)
+        .gesture(MagnifyGesture()
+            .updating($pinch) { value, state, _ in state = value.magnification }
+            .onEnded { v in
+                model.zoom = min(AppModel.zoomRange.upperBound,
+                                 max(AppModel.zoomRange.lowerBound, model.zoom * v.magnification))
+            })
+        .onTapGesture(count: 2) { model.zoom = model.zoom > 1.01 ? 1 : 2.5 }
+        .clipShape(RoundedRectangle(cornerRadius: Paper.radius))
+    }
+
+    @ViewBuilder private var emptyPreview: some View {
+        let empty = model.photos.isEmpty && model.previewNote != AppModel.loadingNote
+        VStack(spacing: 14) {
+            if empty {
+                Image(systemName: "photo.on.rectangle.angled").font(.system(size: 40)).accessibilityHidden(true)
+            }
+            Text(model.previewNote).multilineTextAlignment(.center)
+            if empty {
+                HStack(spacing: Paper.inner) {
+                    Button("加入資料夾…") { model.chooseFolder() }.buttonStyle(PaperButtonStyle(filled: true)).help("⌘O")
+                    Button("匯入照片…") { model.choosePhotos() }.buttonStyle(PaperButtonStyle()).help("⇧⌘O")
+                }
+                .disabled(model.busy)
+            }
+        }
+        .foregroundStyle(Paper.ink).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var readingNote: some View {
+        Text("讀取照片中…").font(.system(size: 12, weight: .semibold)).foregroundStyle(Paper.ink)
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(Paper.surface, in: Capsule())
+            .overlay(Capsule().stroke(Paper.ink, lineWidth: Paper.line))
+            .padding(10).transition(.opacity).allowsHitTesting(false)
+    }
+
+    private var previewBar: some View {
+        HStack {
+            undoButtons
+            Text(model.selected?.lastPathComponent ?? "").font(.system(size: 12)).foregroundStyle(Paper.muted)
+                .lineLimit(1).truncationMode(.middle)
+            Spacer()
+            if model.preview != nil, model.settings.lutIntensity > 0, LUTStore.load(model.settings.lutName) != nil {
+                originalButton
+            }
+            zoomBar.fixedSize().opacity(model.preview == nil ? 0 : 1).disabled(model.preview == nil)
+        }
+    }
+
+    @ViewBuilder private var undoButtons: some View {
+        Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward").frame(width: 14) }
+            .buttonStyle(PaperButtonStyle(compact: true)).accessibilityLabel("復原").help("復原設定（⌘Z）")
+            .disabled(!model.canUndo)
+        Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward").frame(width: 14) }
+            .buttonStyle(PaperButtonStyle(compact: true)).accessibilityLabel("重做").help("重做（⇧⌘Z）")
+            .disabled(!model.canRedo)
+    }
+
+    /// Press and hold, as in most photo editors: release to go back to the look.
+    private var originalButton: some View {
+        Label("按住看原圖", systemImage: "square.split.2x1")
+            .font(.system(size: 12)).padding(.horizontal, 10).frame(height: 26)
+            .foregroundStyle(model.showOriginal ? Paper.surface : Paper.ink)
+            .background(model.showOriginal ? Paper.ink : Paper.surface,
+                        in: RoundedRectangle(cornerRadius: Paper.controlRadius))
+            .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink, lineWidth: Paper.thin))
+            .onLongPressGesture(minimumDuration: 0, maximumDistance: 50,
+                                pressing: { model.showOriginal = $0 }, perform: {})
+            .accessibilityAddTraits(.isButton)
+            .accessibilityValue(model.showOriginal ? "顯示原圖" : "顯示底片效果")
+            .accessibilityAction { model.showOriginal.toggle() }
+            .onDisappear { model.showOriginal = false }   // a press cut short must not leave the look off
+            .help("按住滑鼠（或在照片列按住 \\ 鍵）比較套用底片前的樣子")
+    }
+
     private var zoomBar: some View {
         HStack(spacing: 8) {
-            Button { model.zoom = max(1, model.zoom / 1.25) } label: { Image(systemName: "minus") }
+            Button { model.zoom = max(1, model.zoom / 1.25) } label: { Image(systemName: "minus").frame(width: 14) }
                 .buttonStyle(PaperButtonStyle(compact: true)).accessibilityLabel("縮小").help("縮小（⌘−）")
                 .disabled(model.zoom <= 1)
             PaperSlider(value: Binding(get: { log2(model.zoom) },
@@ -789,7 +854,7 @@ struct ContentView: View {
                         range: 0...log2(6), step: 0.25, label: "縮放",
                         valueText: "\(Int((model.zoom * 100).rounded()))%")
                 .frame(width: 90)
-            Button { model.zoom = min(6, model.zoom * 1.25) } label: { Image(systemName: "plus") }
+            Button { model.zoom = min(6, model.zoom * 1.25) } label: { Image(systemName: "plus").frame(width: 14) }
                 .buttonStyle(PaperButtonStyle(compact: true)).accessibilityLabel("放大").help("放大（⌘＋）")
                 .disabled(model.zoom >= 6)
             Text("\(Int((model.zoom * 100).rounded()))%").font(.system(size: 12)).monospacedDigit().frame(width: 44)
@@ -808,37 +873,54 @@ struct ContentView: View {
     // MARK: actions + strip
 
     private var actionBar: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            actionButtons
+            // a row of its own: next to the buttons there was no room for the result of an export
+            HStack(spacing: Paper.gap) {
+                Text(model.photos.isEmpty ? "" : "\(model.photos.count) 張，已勾選 \(model.checkedCount) 張")
+                    .font(.system(size: 13, weight: .bold)).lineLimit(1).fixedSize()
+                Text(model.status).font(.system(size: 12)).lineLimit(1).truncationMode(.middle).help(model.status)
+                Spacer(minLength: 0)
+            }
+            .frame(height: 18)
+        }
+        .padding(.horizontal, Paper.gap + 2)
+        .padding(.bottom, 2)
+    }
+
+    private var actionButtons: some View {
         HStack(spacing: Paper.inner) {
             PaperDropdown(entries: sourceEntries, accessibility: "來源") {
                 Text(model.folders.isEmpty && model.imported.isEmpty ? "還沒有來源，按這裡加入" : model.viewLabel)
                     .lineLimit(1).truncationMode(.middle).frame(maxWidth: 200, alignment: .leading)
             }
             .fixedSize()
-            Text(model.photos.isEmpty ? "" : "\(model.photos.count) 張，已勾選 \(model.checkedCount) 張")
-                .font(.system(size: 13, weight: .bold)).lineLimit(1).fixedSize()
             Spacer()
-            Text(model.status).font(.system(size: 12)).foregroundStyle(Paper.muted).lineLimit(1).truncationMode(.middle)
+            if !model.exporting, model.photos.contains(where: { $0.mark == .failed }) {
+                Button("看失敗的照片") { model.selectNextFailed() }.buttonStyle(PaperButtonStyle(compact: true))
+                    .help("跳到下一張匯出失敗的照片")
+            }
             if let dir = model.lastExportDir, !model.exporting {
                 Button { model.reveal(dir) } label: { Label("在 Finder 顯示", systemImage: "folder") }
                     .buttonStyle(PaperButtonStyle(compact: true))
             }
             if model.exporting {
                 Capsule().fill(Paper.fill).frame(width: 120, height: 6)
-                    .overlay(alignment: .leading) { Capsule().fill(Paper.ink).frame(width: 120 * model.progress, height: 6) }
+                    .overlay(alignment: .leading) { Capsule().fill(Paper.ink).frame(width: 120 * model.progress, height: 6)
+                        .animation(Paper.smooth, value: model.progress) }
                     .overlay(Capsule().stroke(Paper.ink.opacity(0.6), lineWidth: Paper.thin))
                     .accessibilityElement().accessibilityLabel("匯出進度")
                     .accessibilityValue("\(Int(model.progress * 100))%")
                 Button("停止") { model.stopExport() }.buttonStyle(PaperButtonStyle(compact: true))
             }
             Button(model.allChecked ? "取消全選" : "全選") { model.toggleAll() }
-                .buttonStyle(PaperButtonStyle(compact: true)).disabled(model.photos.isEmpty)
+                .buttonStyle(PaperButtonStyle(compact: true)).disabled(model.photos.isEmpty || model.busy)
             Button { model.export() } label: { Label(model.checkedCount == 0 ? "匯出勾選的照片" : "匯出 \(model.checkedCount) 張", systemImage: "square.and.arrow.up") }
                 .buttonStyle(PaperButtonStyle(filled: true))
                 .help(model.outputDir.map { "匯出到 \($0.path)（⌘E）" } ?? "匯出勾選的照片；會先請你選輸出資料夾（⌘E）")
                 .disabled(model.exporting || model.planning || model.checkedCount == 0)
         }
-        .padding(.horizontal, Paper.gap + 2)
-        .padding(.bottom, 2)
+        .animation(Paper.quick, value: model.exporting)
     }
 
     /// Drag this bar up / down to resize the strip; the thumbnails scale with it (56...180 pt high, remembered).
@@ -849,7 +931,13 @@ struct ContentView: View {
             .overlay(Rectangle().fill(Paper.ink.opacity(0.15)).frame(height: 1).padding(.horizontal, Paper.gap + 2))
             .overlay(Capsule().fill(Paper.ink.opacity(0.35)).frame(width: 44, height: 5)
                 .padding(.horizontal, 6).background(Paper.bg))
-            .accessibilityLabel("調整縮圖列高度")
+            .accessibilityElement()
+            .accessibilityLabel("縮圖列高度")
+            .accessibilityValue("\(Int(model.thumbHeight))")
+            .accessibilityAdjustableAction { d in
+                let h = model.thumbHeight + (d == .increment ? 10 : -10)
+                model.thumbHeight = min(AppModel.thumbRange.upperBound, max(AppModel.thumbRange.lowerBound, h))
+            }
             .contentShape(Rectangle())
             .onHover { inside in if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() } }
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
@@ -867,7 +955,7 @@ struct ContentView: View {
             LazyHStack(spacing: Paper.inner) {
                 let dups = model.duplicateNames
                 ForEach($model.photos) { $item in
-                    ThumbTile(item: $item, isSelected: model.selected == item.url, height: h,
+                    ThumbTile(item: $item, isSelected: model.selected == item.url, focused: stripFocused, height: h,
                               folderHint: dups.contains(item.name) ? item.url.deletingLastPathComponent().lastPathComponent : nil) {
                         model.selected = item.url
                         stripFocused = true
@@ -884,7 +972,7 @@ struct ContentView: View {
         }
         .onChange(of: model.selected) { _, u in            // keep the picked photo in view (← → walk off screen)
             guard let u else { return }
-            withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(u) }
+            withAnimation(Paper.quick) { proxy.scrollTo(u) }
         }
         }
         .frame(height: h + 12 + 20 + 6)                          // picture + ring room + file name + a little air
@@ -894,6 +982,14 @@ struct ContentView: View {
         .modifier(PhotoKeys(model: model, blocked: dialogOpen))
         .padding(.horizontal, Paper.gap + 2)
         .padding(.bottom, Paper.inner)
+    }
+}
+
+/// Why the footer of the photo on screen stays empty.
+struct NoCameraInfoNote: View {
+    var body: some View {
+        Text("這張照片沒有相機資訊（截圖或編輯過的檔案常會這樣），底部只會顯示自訂文字")
+            .font(.system(size: 12)).foregroundStyle(Paper.muted).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -932,6 +1028,7 @@ private struct ArrowKeys: ViewModifier {
 struct ThumbTile: View {
     @Binding var item: PhotoItem
     let isSelected: Bool
+    let focused: Bool
     let height: CGFloat
     var folderHint: String?
     let select: () -> Void
@@ -943,8 +1040,9 @@ struct ThumbTile: View {
                 .padding(6)                                    // room for the selection ring around the picture
                 .overlay(
                     RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(Paper.ink, lineWidth: 2)
+                        .strokeBorder(Paper.ink, lineWidth: focused ? 3 : 2)
                         .opacity(isSelected ? 1 : 0)
+                        .animation(Paper.quick, value: isSelected)
                 )
             Text(folderHint.map { "\($0)/\(item.name)" } ?? item.name)
                 .font(.system(size: 11)).lineLimit(1).truncationMode(.head).frame(width: width)
@@ -954,15 +1052,23 @@ struct ThumbTile: View {
         .modifier(PaperHover(active: !isSelected, radius: 12))
         .onTapGesture(perform: select)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(item.name + (item.checked ? "，已勾選" : "") + (markText.isEmpty ? "" : "，\(markText)"))
+        .accessibilityLabel(item.name + (item.checked ? "，已勾選" : "") + (item.unreadable ? "，讀不到" : "") + (markText.isEmpty ? "" : "，\(markText)"))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { select() }
+        .accessibilityAction(named: item.checked ? "取消勾選" : "勾選") { item.checked.toggle() }
     }
 
     private var thumbnail: some View {
         ZStack(alignment: .topLeading) {
             Group {
                 if let t = item.thumb { Image(nsImage: t).resizable().scaledToFill() }
+                else if item.unreadable {
+                    VStack(spacing: 4) {
+                        Image(systemName: "exclamationmark.triangle").font(.system(size: 16))
+                        Text("讀不到").font(.system(size: 11))
+                    }
+                    .foregroundStyle(Paper.ink).frame(maxWidth: .infinity, maxHeight: .infinity).background(Paper.fill)
+                }
                 else { Rectangle().fill(Paper.fill) }
             }
             .frame(width: width, height: height)
@@ -976,8 +1082,10 @@ struct ThumbTile: View {
                 Text(markText).font(.system(size: 10, weight: .bold)).foregroundStyle(Paper.onInk)
                     .padding(.horizontal, 6).padding(.vertical, 2).background(Paper.ink, in: Capsule())
                     .padding(6)
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
         }
+        .animation(Paper.quick, value: item.mark)
     }
 
     private var markText: String {

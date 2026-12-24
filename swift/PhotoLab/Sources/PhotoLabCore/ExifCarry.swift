@@ -18,13 +18,14 @@ public enum ExifCarry {
     ]
 
     /// A complete APP1 segment (marker included), or nil when the source has none of the kept tags.
-    public static func segment(from url: URL, width: Int, height: Int) -> Data? {
+    /// `space` is the output's colour space: the tag must not say sRGB for a Display P3 picture.
+    public static func segment(from url: URL, width: Int, height: Int, space: CGColorSpace? = nil) -> Data? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return nil }
-        return segment(properties: props, width: width, height: height)
+        return segment(properties: props, width: width, height: height, space: space)
     }
 
-    static func segment(properties props: [CFString: Any], width: Int, height: Int) -> Data? {
+    static func segment(properties props: [CFString: Any], width: Int, height: Int, space: CGColorSpace? = nil) -> Data? {
         let tiffIn = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
         let exifIn = props[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
         var tiff = tiffIn.filter { tiffKeys.contains($0.key) }
@@ -34,7 +35,7 @@ public enum ExifCarry {
 
         // ImageIO writes a valid EXIF block for a tiny stand-in picture; its APP1 segment is lifted out
         guard let ctx = CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  space: space ?? CGColorSpace(name: CGColorSpace.sRGB)!,
                                   bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
               let tiny = ctx.makeImage() else { return nil }
         let buffer = NSMutableData()

@@ -173,8 +173,7 @@ struct Settings: Equatable {
     init(json o: [String: Any]) {
         self.init()
         func num(_ key: String, _ lo: Double, _ hi: Double, _ dflt: Double) -> Double {
-            guard let n = o[key] as? NSNumber, !(o[key] is Bool), n.doubleValue.isFinite else { return dflt }
-            return min(hi, max(lo, n.doubleValue))
+            Clamp.number(o[key]).map { min(hi, max(lo, $0)) } ?? dflt
         }
         func flag(_ key: String, _ dflt: Bool) -> Bool { (o[key] as? Bool) ?? dflt }
         func pick(_ key: String, _ allowed: [String], _ dflt: String) -> String {

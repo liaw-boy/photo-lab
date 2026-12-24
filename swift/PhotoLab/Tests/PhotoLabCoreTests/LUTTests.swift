@@ -23,12 +23,17 @@ final class LUTTests: XCTestCase {
     }
 
     private func pixel(_ img: CGImage) -> (Int, Int, Int) {
-        var px = [UInt8](repeating: 0, count: 4)
-        let ctx = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+        let ctx = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
                             space: CGColorSpace(name: CGColorSpace.sRGB)!,
                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         ctx.draw(img, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        return (Int(px[0]), Int(px[1]), Int(px[2]))
+        let px = ctx.data!.assumingMemoryBound(to: UInt8.self)
+        return withExtendedLifetime(ctx) { (Int(px[0]), Int(px[1]), Int(px[2])) }
+    }
+
+    func testALongLineIsNotCutIntoMillionsOfPieces() {
+        XCTAssertLessThanOrEqual(CubeLUT.fields(String(repeating: "0 ", count: 10_000)[...]).count, 6)
+        XCTAssertEqual(CubeLUT.fields("DOMAIN_MIN 0\t0  0  ").count, 4)         // blanks at the end are no field
     }
 
     func testParsesSizeOrderAndDigest() throws {
@@ -46,12 +51,12 @@ final class LUTTests: XCTestCase {
         XCTAssertEqual(same.0, 200, accuracy: 2); XCTAssertEqual(same.1, 80, accuracy: 2); XCTAssertEqual(same.2, 30, accuracy: 2)
 
         let invert = try CubeLUT.parse(cube { (1 - $0, 1 - $1, 1 - $2) })
-        let inv = pixel(invert.apply(to: img, intensity: 1))
+        let inv = pixel(try invert.apply(to: img, intensity: 1))
         XCTAssertEqual(inv.0, 55, accuracy: 3); XCTAssertEqual(inv.1, 175, accuracy: 3); XCTAssertEqual(inv.2, 225, accuracy: 3)
 
-        let none = pixel(invert.apply(to: img, intensity: 0))
+        let none = pixel(try invert.apply(to: img, intensity: 0))
         XCTAssertEqual(none.0, 200, accuracy: 1)
-        let half = pixel(invert.apply(to: img, intensity: 0.5))
+        let half = pixel(try invert.apply(to: img, intensity: 0.5))
         XCTAssertTrue((70...185).contains(half.0), "\(half)")        // a mix of both (blended in linear light)
     }
 
@@ -91,6 +96,13 @@ final class LUTTests: XCTestCase {
         XCTAssertEqual(LUTLibrary.url(for: "Film B.cube", in: dir)?.lastPathComponent, "Film B.cube")
         for bad in ["", "../x.cube", "a/b.cube", ".x.cube", "x.txt", "..", "x\0.cube"] {
             XCTAssertNil(LUTLibrary.url(for: bad, in: dir), bad)
+        }
+    }
+
+    func testStandardInputRangeIsAccepted() throws {
+        XCTAssertEqual(try CubeLUT.parse(cube({ ($0, $1, $2) }, header: "LUT_3D_INPUT_RANGE 0.0 1.0\n")).size, 2)
+        for bad in ["LUT_3D_INPUT_RANGE 0 2\n", "LUT_3D_INPUT_RANGE 0\n", "LUT_1D_INPUT_RANGE 0 1\n"] {
+            XCTAssertThrowsError(try CubeLUT.parse(cube({ ($0, $1, $2) }, header: bad)), bad)
         }
     }
 }

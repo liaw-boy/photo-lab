@@ -23,6 +23,14 @@ struct FooterRenderer {
     let space: CGColorSpace
     let onDark: Bool
 
+    /// Pixels of one footer bitmap (4 bytes each, so 1 GB). With size and scale both at 200 % the text of a
+    /// 100-megapixel photo needs 146 million.
+    static let maxPixels = 1 << 28
+    /// Set when a bitmap was refused: its piece is missing, so `render` must not return the others.
+    final class Refused { var any = false }
+    var maxPixels = FooterRenderer.maxPixels
+    let refused = Refused()
+
     static let maxLogoBytes = 5 * 1024 * 1024
     static let maxLogoPixels = 25_000_000
     static let maxLogoWidth = 4096
@@ -32,9 +40,14 @@ struct FooterRenderer {
     // MARK: bitmaps
 
     func context(_ w: Int, _ h: Int) -> CGContext? {
-        let c = CGContext(data: nil, width: max(1, w), height: max(1, h), bitsPerComponent: 8, bytesPerRow: 0,
-                          space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        c?.interpolationQuality = .high
+        // after one refusal nothing more is drawn; a bitmap the system refuses counts as well
+        guard !refused.any, Renderer.fits(max(1, w), max(1, h), limit: maxPixels),
+              let c = CGContext(data: nil, width: max(1, w), height: max(1, h), bitsPerComponent: 8, bytesPerRow: 0,
+                          space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            refused.any = true
+            return nil
+        }
+        c.interpolationQuality = .high
         return c
     }
 
@@ -322,8 +335,15 @@ struct FooterRenderer {
             .filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    /// Returns 1 piece (centred), 2 (left + right) or 3 (+ centre), or nil when there is nothing to show.
-    func render(baseBand: Int) -> [Piece?]? {
+    /// Returns 1 piece (centred), 2 (left + right) or 3 (+ centre), or nil when there is nothing to show. Throws when a
+    /// piece would be too large: the footer is never left out, whole or in part, without a word.
+    func render(baseBand: Int) throws -> [Piece?]? {
+        let parts = pieces(baseBand: baseBand)
+        if refused.any { throw RenderError.footerTooLarge }
+        return parts
+    }
+
+    private func pieces(baseBand: Int) -> [Piece?]? {
         let info = spec.info
         let theme = onDark ? FooterRenderer.light : FooterRenderer.dark
         var strong = theme[0], normal = theme[1], weak = theme[2]

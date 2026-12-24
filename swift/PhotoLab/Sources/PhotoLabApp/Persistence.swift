@@ -20,6 +20,10 @@ struct SavedState {
     var appearance = "light"                      // light | dark | system
     var thumbHeight = 100.0                       // height of a thumbnail in the strip, 56...180
     var presets: [String: [String: Any]] = [:]
+    /// Told to the user at the start: the file on disk could not be used.
+    var warning: String?
+    /// The unusable file is still in its place: saving would destroy it.
+    var keepFile = false
 
     static var fileURL: URL {
         let base: URL
@@ -38,12 +42,19 @@ struct SavedState {
     }
 
     static func load() -> SavedState {
-        var st = stat()
-        let url = fileURL
-        guard stat(url.path, &st) == 0, st.st_size > 0, Int(st.st_size) <= maxBytes,
-              let data = try? Data(contentsOf: url),
-              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return SavedState() }
         var out = SavedState()
+        let obj: [String: Any]
+        switch StateFile.read(fileURL, maxBytes: maxBytes) {
+        case .missing: return out
+        case .object(let o): obj = o
+        case .unusable:
+            let kept = StateFile.setAside(fileURL)
+            out.keepFile = kept == nil
+            out.warning = "設定檔（Application Support/Photo_Lab/settings.json）損壞或讀不到，這次先用預設值。"
+                + (kept.map { "原本的檔案沒有刪除，已改名為 \($0.lastPathComponent)，裡面可能還有你的自訂預設。" }
+                    ?? "原本的檔案沒有更動；為了不蓋掉它，這次的設定變更不會儲存。")
+            return out
+        }
         out.settings = Settings(json: obj["settings"] as? [String: Any] ?? [:])
         if let p = obj["output_dir"] as? String, !p.isEmpty, p.count <= 4096 { out.outputDir = p }
         if let e = obj["existing_files"] as? String, let v = ExistingFiles(rawValue: e) { out.existingFiles = v }
@@ -51,9 +62,7 @@ struct SavedState {
         out.imported = paths(obj["imported"], max: maxImported)
         if let v = obj["view"] as? String, v.count <= 4100 { out.view = v }
         if let a = obj["appearance"] as? String, ["light", "dark", "system"].contains(a) { out.appearance = a }
-        if let h = obj["thumb_h"] as? NSNumber, !(obj["thumb_h"] is Bool), h.doubleValue.isFinite {
-            out.thumbHeight = min(180, max(56, h.doubleValue))
-        }
+        if let h = Clamp.number(obj["thumb_h"]) { out.thumbHeight = min(180, max(56, h)) }
         if let p = obj["presets"] as? [String: Any] {
             for (name, v) in p.prefix(Presets.maxUser) {
                 let clean = Text.clean(name, maxLength: 30)
@@ -62,10 +71,20 @@ struct SavedState {
                 }
             }
         }
+        if StateFile.losesParts(obj, keptPresets: out.presets.count, folders: out.folders.count,
+                                imported: out.imported.count) {
+            let kept = StateFile.copyAside(fileURL)            // before the first save drops what was not taken over
+            out.keepFile = kept == nil
+            out.warning = "設定檔（Application Support/Photo_Lab/settings.json）有一部分損壞，或數量超過上限"
+                + "（自訂預設 \(Presets.maxUser) 個、資料夾 \(maxFolders) 個、匯入的照片 \(maxImported) 張），用不了的部分這次沒有載入。"
+                + (kept.map { "原本的內容另存成 \($0.lastPathComponent)，沒有刪除。" }
+                    ?? "原本的檔案沒有更動；為了不蓋掉它，這次的設定變更不會儲存。")
+        }
         return out
     }
 
-    func save() {
+    /// False when it could not be written; the earlier file is then still there.
+    func save() -> Bool {
         let fm = FileManager.default
         let url = SavedState.fileURL
         let dir = url.deletingLastPathComponent()
@@ -78,10 +97,11 @@ struct SavedState {
             payload["existing_files"] = existingFiles.rawValue
             let data = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
             let tmp = dir.appendingPathComponent(".settings_\(UUID().uuidString).tmp")
-            guard fm.createFile(atPath: tmp.path, contents: data, attributes: [.posixPermissions: 0o600]) else { return }
-            if rename(tmp.path, url.path) != 0 { try? fm.removeItem(at: tmp) }
+            guard fm.createFile(atPath: tmp.path, contents: data, attributes: [.posixPermissions: 0o600]),
+                  rename(tmp.path, url.path) == 0 else { try? fm.removeItem(at: tmp); return false }
+            return true
         } catch {
-            // settings are a convenience: a write problem must never get in the way of the app
+            return false                // settings are a convenience: a write problem must never get in the way of the app
         }
     }
 }

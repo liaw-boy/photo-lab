@@ -49,6 +49,8 @@ public enum RenderError: Error, CustomStringConvertible {
     case unreadable
     case unsupported
     case tooLarge
+    case canvasTooLarge
+    case footerTooLarge
     case renderFailed
     case writeFailed
     case exists
@@ -58,6 +60,8 @@ public enum RenderError: Error, CustomStringConvertible {
         case .unreadable: return "cannot read the image"
         case .unsupported: return "unsupported image type"
         case .tooLarge: return "image too large"
+        case .canvasTooLarge: return "canvas too large"
+        case .footerTooLarge: return "footer too large"
         case .renderFailed: return "rendering failed"
         case .writeFailed: return "cannot write the output"
         case .exists: return "the output file already exists"
@@ -70,6 +74,8 @@ public enum RenderError: Error, CustomStringConvertible {
         case .unreadable: return "無法讀取照片"
         case .unsupported: return "不支援的圖片格式"
         case .tooLarge: return "照片太大"
+        case .canvasTooLarge: return "這個比例與邊框需要的畫布太大，請改用「原始」比例或把邊框調細"
+        case .footerTooLarge: return "照片太長，底部資訊的圖太大，請把文字與 logo 調小，或關閉相機資訊"
         case .renderFailed: return "處理失敗"
         case .writeFailed: return "無法寫入輸出資料夾"
         case .exists: return "檔案已存在"

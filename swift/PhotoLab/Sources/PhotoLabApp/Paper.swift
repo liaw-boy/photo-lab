@@ -13,8 +13,14 @@ enum Paper {
     static let surface = dyn(1, 0.17)       // cards and controls
     static let bg = dyn(0.94, 0.11)         // window
     static let fill = dyn(0.93, 0.24)       // quiet fills inside a card
-    static let muted = dyn(0.43, 0.62)
+    static let muted = dyn(0.40, 0.67)     // at least 4.5:1 on bg, fill and surface
+    static let thumb = dyn(1, 0.38)         // the chosen segment: lighter than its track in both modes
     static let canvas = dyn(0.85, 0.06)     // behind the preview
+    /// Destructive actions and problems: a flat red, at least 4.5:1 on surface and fill.
+    static let alert = Color(nsColor: NSColor(name: nil) { a in
+        a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(srgbRed: 1, green: 0.55, blue: 0.5, alpha: 1)
+            : NSColor(srgbRed: 0.7, green: 0.13, blue: 0.1, alpha: 1)
+    })
     static let line: CGFloat = 1.5          // outline of a card
     static let thin: CGFloat = 1.0          // outline of a control inside a card
     static let radius: CGFloat = 12         // card corner
@@ -24,6 +30,12 @@ enum Paper {
     static let pad: CGFloat = 12            // card padding
     static let controlHeight: CGFloat = 30
     static let compactHeight: CGFloat = 26
+    static let quick = Animation.easeOut(duration: 0.15)      // selection, photos, dialogs, marks
+    static let smooth = Animation.easeInOut(duration: 0.22)   // things that move or change size
+    /// For content that takes the place of other content: no moment with both texts on top of each other.
+    nonisolated(unsafe) static let swap = AnyTransition.asymmetric(insertion: .opacity, removal: .identity)
+    static let mark = Font.system(size: 10, weight: .bold)      // chevrons, ticks, crosses
+    static let glyph = Font.system(size: 11)                    // icons beside text
 }
 
 struct PaperCard<Content: View>: View {
@@ -42,6 +54,7 @@ struct PaperCard<Content: View>: View {
         .padding(Paper.pad)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Paper.surface, in: RoundedRectangle(cornerRadius: Paper.radius))
+        .clipShape(RoundedRectangle(cornerRadius: Paper.radius))         // while the card grows its content is already full size
         .overlay(RoundedRectangle(cornerRadius: Paper.radius).stroke(Paper.ink, lineWidth: Paper.line))
     }
 }
@@ -79,13 +92,14 @@ struct PaperButtonStyle: ButtonStyle {
             let lit = enabled && (hover || configuration.isPressed)
             configuration.label
                 .font(.system(size: 13, weight: style.filled ? .bold : .regular))
-                .foregroundStyle(style.destructive ? Color.red : style.filled ? Paper.onInk : Paper.ink)
+                .foregroundStyle(style.destructive ? Paper.alert : style.filled ? Paper.onInk : Paper.ink)
                 .padding(.horizontal, 12)
                 .frame(height: style.compact ? Paper.compactHeight : Paper.controlHeight)
                 .background(style.filled ? Paper.ink.opacity(lit ? 0.8 : 1) : (lit ? Paper.fill : Paper.surface),
                             in: RoundedRectangle(cornerRadius: Paper.controlRadius))
                 .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius).stroke(Paper.ink, lineWidth: Paper.thin))
                 .opacity(!enabled ? 0.4 : configuration.isPressed ? 0.85 : 1)
+                .animation(Paper.quick, value: style.filled)
                 .onHover { hover = $0 }
         }
     }
@@ -103,7 +117,7 @@ struct PaperCheckboxStyle: ToggleStyle {
                         .fill(configuration.isOn ? Paper.ink : Paper.surface)
                     RoundedRectangle(cornerRadius: 4.5).stroke(Paper.ink, lineWidth: Paper.line)
                     if configuration.isOn {
-                        Image(systemName: "checkmark").font(.system(size: 9.5, weight: .heavy)).foregroundStyle(Paper.onInk)
+                        Image(systemName: "checkmark").font(Paper.mark).foregroundStyle(Paper.onInk)
                     }
                 }
                 .frame(width: 17, height: 17)
@@ -131,7 +145,7 @@ struct PaperSwitchStyle: ToggleStyle {
                         .frame(width: 16, height: 16).padding(.horizontal, 3)
                 }
                 .frame(width: 36, height: 22)
-                .animation(.easeOut(duration: 0.12), value: configuration.isOn)
+                .animation(Paper.quick, value: configuration.isOn)
                 configuration.label
             }
             .contentShape(Rectangle())
@@ -159,8 +173,10 @@ struct RatioTile: View {
             .background(selected ? Paper.ink : Paper.fill, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Paper.ink, lineWidth: Paper.thin))
             .modifier(PaperHover(active: !selected, radius: 10))
+            .animation(Paper.quick, value: selected)
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -198,7 +214,7 @@ struct RatioGlyph: View {
     }
 }
 
-/// Segmented control in the macOS manner: a grey track with a surface thumb that slides (spring) to the chosen segment.
+/// Segmented control in the macOS manner: a grey track with a surface thumb that slides to the chosen segment.
 struct PaperSegmented<Value: Hashable>: View {
     let options: [(label: String, value: Value)]
     @Binding var selection: Value
@@ -212,7 +228,7 @@ struct PaperSegmented<Value: Hashable>: View {
                 let on = o.value == selection
                 Button {
                     guard !on else { return }
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) { selection = o.value }
+                    withAnimation(Paper.smooth) { selection = o.value }
                 } label: {
                     Text(o.label)
                         .font(.system(size: 13, weight: on ? .semibold : .regular))
@@ -222,10 +238,9 @@ struct PaperSegmented<Value: Hashable>: View {
                         .background {
                             if on {
                                 RoundedRectangle(cornerRadius: Paper.controlRadius - 2, style: .continuous)
-                                    .fill(Paper.surface)
-                                    .shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
+                                    .fill(Paper.thumb)
                                     .overlay(RoundedRectangle(cornerRadius: Paper.controlRadius - 2, style: .continuous)
-                                        .stroke(Paper.ink.opacity(0.12), lineWidth: 0.5))
+                                        .strokeBorder(Paper.ink.opacity(0.5), lineWidth: Paper.thin))
                                     .matchedGeometryEffect(id: "thumb", in: thumb)
                             }
                         }
@@ -414,8 +429,8 @@ struct PaperDropdown<Label: View>: View {
             HStack(spacing: 6) {
                 label
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
-                    .rotationEffect(.degrees(open ? 180 : 0))
+                Image(systemName: "chevron.down").font(Paper.mark)
+                    .rotationEffect(.degrees(open ? 180 : 0)).animation(Paper.quick, value: open)
             }
             .contentShape(Rectangle())
         }
@@ -472,7 +487,7 @@ struct PaperDropdown<Label: View>: View {
         case .item:
             Button { pick(i) } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).opacity(e.checked ? 1 : 0)
+                    Image(systemName: "checkmark").font(Paper.mark).opacity(e.checked ? 1 : 0)
                     Text(e.label).lineLimit(1)
                     Spacer(minLength: 0)
                 }
@@ -546,7 +561,7 @@ struct PaperDialogModifier: ViewModifier {
                 }
             }
         }
-        .animation(.easeOut(duration: 0.14), value: isPresented)
+        .animation(Paper.quick, value: isPresented)
     }
 
     private var card: some View {
@@ -575,19 +590,29 @@ struct PaperDialogModifier: ViewModifier {
         .frame(width: 440)
         .background(Paper.surface, in: RoundedRectangle(cornerRadius: Paper.radius + 2))
         .overlay(RoundedRectangle(cornerRadius: Paper.radius + 2).stroke(Paper.ink, lineWidth: Paper.line))
-        .shadow(color: .black.opacity(0.25), radius: 18, y: 6)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityLabel(title)
     }
 
     private func press(_ b: DialogButton) {
+        b.action()                  // first: closing counts as 取消 for a dialog that holds a question
         isPresented = false
-        b.action()
+    }
+}
+
+/// 系統設定 > 輔助使用 > 減少動態效果: everything below changes at once instead of sliding or springing.
+private struct RespectReduceMotion: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    func body(content: Content) -> some View {
+        content.transaction { if reduce { $0.animation = nil; $0.disablesAnimations = true } }
     }
 }
 
 extension View {
+    func respectReduceMotion() -> some View { modifier(RespectReduceMotion()) }
+
     func paperDialog(_ title: String, isPresented: Binding<Bool>, message: String = "",
                      field: (placeholder: String, text: Binding<String>)? = nil,
                      buttons: [DialogButton]) -> some View {

@@ -11,7 +11,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = Updater.shared                              // starts the daily update check (packaged app only)
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    static weak var model: AppModel?
+
+    /// Closing the window does not cut an export short; the Dock icon brings the window back.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        Self.model?.stage.unfinished != true
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let model = Self.model, model.stage.unfinished else { return .terminateNow }
+        let alert = NSAlert()
+        // the export goes on behind the question: these words stay true at every stage of it
+        alert.messageText = "要結束 Photo_Lab 嗎？"
+        alert.informativeText = "還沒開始的照片不會匯出；已完成的檔案會保留。"
+        alert.addButton(withTitle: "先不結束")
+        alert.addButton(withTitle: "結束").hasDestructiveAction = true
+        if alert.runModal() == .alertFirstButtonReturn { return .terminateCancel }
+        guard model.exporting else { return .terminateNow }      // it may have finished behind the question
+        finishThenQuit(model)
+        return .terminateLater
+    }
+
+    /// Quits once the photo being written is finished. A disk that no longer answers must not keep the app open:
+    /// after 20 seconds it quits anyway (a timer, because it also fires while the main queue is held up).
+    private func finishThenQuit(_ model: AppModel) {
+        var replied = false
+        let quit = {
+            if !replied { replied = true; NSApp.reply(toApplicationShouldTerminate: true) }
+        }
+        let limit = Timer(timeInterval: 20, repeats: false) { _ in quit() }
+        RunLoop.main.add(limit, forMode: .common)
+        Task { @MainActor in
+            await model.finishExport()
+            quit()
+        }
+    }
 }
 
 @main
@@ -51,8 +85,13 @@ struct PhotoLabApp: App {
     var body: some Scene {
         WindowGroup("Photo_Lab") {
             ContentView(model: model)
+                .respectReduceMotion()
                 .preferredColorScheme(scheme)
-                .onAppear { openLaunchArguments() }
+                .onAppear {
+                    guard AppDelegate.model == nil else { return }     // the window came back from the Dock
+                    AppDelegate.model = model
+                    openLaunchArguments()
+                }
         }
         .defaultSize(width: 1380, height: 880)
         .commands {
@@ -105,6 +144,7 @@ struct PhotoLabApp: App {
 
         Window("樣式編輯器", id: "style-editor") {
             StyleEditorView(model: model)
+                .respectReduceMotion()
                 .preferredColorScheme(scheme)
         }
         .defaultSize(width: 1180, height: 700)

@@ -107,19 +107,18 @@ enum JPEGEncoder {
 
     /// `quality` 1...100. `comment` becomes a COM segment. The colour profile of `image` is embedded.
     /// `exif` is a whole APP1 segment (see `ExifCarry`); it goes after the comment, which readers look for first.
-    static func encode(_ image: CGImage, quality: Int, comment: String?, exif: Data? = nil) -> Data? {
+    /// `batch`: block rows read at a time (the bytes do not depend on it; tests compare).
+    static func encode(_ image: CGImage, quality: Int, comment: String?, exif: Data? = nil, batch: Int = 16) -> Data? {
         let w = image.width, h = image.height
-        guard w > 0, h > 0, w <= 65_535, h <= 65_535, let space = image.colorSpace else { return nil }
-        let bytesPerRow = w * 4
-        var pixels = [UInt8](repeating: 0, count: bytesPerRow * h)
-        let drawn = pixels.withUnsafeMutableBytes { buf -> Bool in
-            guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8,
-                                      bytesPerRow: bytesPerRow, space: space,
-                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
-            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-            return true
-        }
-        guard drawn else { return nil }
+        // the loop below reads red, green and blue: a grey picture would come out as noise
+        guard w > 0, h > 0, w <= 65_535, h <= 65_535, let space = image.colorSpace, space.model == .rgb else { return nil }
+        // the picture is read one batch of rows at a time: a second full copy would be hundreds of MB
+        let stripH = min(h, batch * 8)
+        guard let strip = CGContext(data: nil, width: w, height: stripH, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                    space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let stripData = strip.data else { return nil }
+        defer { withExtendedLifetime(strip) {} }             // its memory is read through a bare pointer below
+        let bytesPerRow = strip.bytesPerRow
 
         let qLum = scaledTable(lumQuant, quality: quality), qChroma = scaledTable(chromaQuant, quality: quality)
         let invLum = qLum.map { 1 / Float($0) }, invChroma = qChroma.map { 1 / Float($0) }
@@ -160,45 +159,44 @@ enum JPEGEncoder {
         var lastDC = [Int](repeating: 0, count: 3)
 
         // batches of block rows: transform in parallel, entropy-code in order
-        let batch = 16
         var row0 = 0
         while row0 < bh {
-            let rows = min(batch, bh - row0)
+            let rows = min(batch, bh - row0), top = row0 * 8
+            memset(stripData, 0, bytesPerRow * stripH)
+            strip.draw(image, in: CGRect(x: 0, y: stripH + top - h, width: w, height: h))
+            let p = UnsafePointer(stripData.assumingMemoryBound(to: UInt8.self))
             var coeffs = [Int16](repeating: 0, count: rows * bw * 3 * 64)
             coeffs.withUnsafeMutableBufferPointer { cbuf in
                 let base = cbuf.baseAddress!
-                pixels.withUnsafeBufferPointer { pbuf in
-                    let p = pbuf.baseAddress!
-                    DispatchQueue.concurrentPerform(iterations: rows) { r in
-                        let by = row0 + r
-                        var block = [SIMD8<Float>](repeating: .zero, count: 8)
-                        for bx in 0..<bw {
-                            for comp in 0..<3 {
-                                for y in 0..<8 {
-                                    let sy = min(h - 1, by * 8 + y)
-                                    var rowv = SIMD8<Float>.zero
-                                    for x in 0..<8 {
-                                        let sx = min(w - 1, bx * 8 + x)
-                                        let i = sy * bytesPerRow + sx * 4
-                                        let rr = Float(p[i]), gg = Float(p[i + 1]), bb = Float(p[i + 2])
-                                        let v: Float
-                                        switch comp {
-                                        case 0: v = 0.299 * rr + 0.587 * gg + 0.114 * bb
-                                        case 1: v = -0.168736 * rr - 0.331264 * gg + 0.5 * bb + 128
-                                        default: v = 0.5 * rr - 0.418688 * gg - 0.081312 * bb + 128
-                                        }
-                                        rowv[x] = v - 128
+                DispatchQueue.concurrentPerform(iterations: rows) { r in
+                    let by = row0 + r
+                    var block = [SIMD8<Float>](repeating: .zero, count: 8)
+                    for bx in 0..<bw {
+                        for comp in 0..<3 {
+                            for y in 0..<8 {
+                                let sy = min(h - 1, by * 8 + y) - top
+                                var rowv = SIMD8<Float>.zero
+                                for x in 0..<8 {
+                                    let sx = min(w - 1, bx * 8 + x)
+                                    let i = sy * bytesPerRow + sx * 4
+                                    let rr = Float(p[i]), gg = Float(p[i + 1]), bb = Float(p[i + 2])
+                                    let v: Float
+                                    switch comp {
+                                    case 0: v = 0.299 * rr + 0.587 * gg + 0.114 * bb
+                                    case 1: v = -0.168736 * rr - 0.331264 * gg + 0.5 * bb + 128
+                                    default: v = 0.5 * rr - 0.418688 * gg - 0.081312 * bb + 128
                                     }
-                                    block[y] = rowv
+                                    rowv[x] = v - 128
                                 }
-                                fdct(&block)
-                                let inv = comp == 0 ? invLum : invChroma
-                                let dst = base + ((r * bw + bx) * 3 + comp) * 64
-                                for k in 0..<64 {
-                                    let pos = zigzag[k]
-                                    let v = block[pos >> 3][pos & 7] * inv[pos]
-                                    dst[k] = Int16(max(-32767, min(32767, v.rounded())))
-                                }
+                                block[y] = rowv
+                            }
+                            fdct(&block)
+                            let inv = comp == 0 ? invLum : invChroma
+                            let dst = base + ((r * bw + bx) * 3 + comp) * 64
+                            for k in 0..<64 {
+                                let pos = zigzag[k]
+                                let v = block[pos >> 3][pos & 7] * inv[pos]
+                                dst[k] = Int16(max(-32767, min(32767, v.rounded())))
                             }
                         }
                     }
