@@ -218,6 +218,9 @@ final class AppModel {
     private var keepStateFile = false
     private var previewSource: CGImage?
     private var previewURL: URL?            // the photo of `previewSource`
+    /// The photo is taking a while to read (very large file, slow disk): the picture on screen is still the old one.
+    private(set) var previewSlow = false
+    private var slowTask: Task<Void, Never>?
     private(set) var previewInfo = PhotoInfo.sample
     private var previewTask: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
@@ -474,6 +477,8 @@ final class AppModel {
         if selected == nil || !photos.contains(where: { $0.url == selected }) { selected = photos.first?.url }
         if photos.isEmpty {
             previewSource = nil
+            slowTask?.cancel()
+            previewSlow = false
             schedulePreview()
             previewNote = noSource ? Self.emptyNote : "這裡沒有 JPEG / PNG / TIFF / HEIC 照片"
         } else if wasEmpty {
@@ -896,12 +901,19 @@ final class AppModel {
 
     private func loadPreviewSource(edge: Int, url: URL) {
         loadTask?.cancel()                      // a smaller load that ends late must not replace this one
+        slowTask?.cancel()
+        slowTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            if !Task.isCancelled { self?.previewSlow = true }
+        }
         loadTask = Task.detached(priority: .userInitiated) { [weak self] in
             let img = try? Renderer.loadPreview(url: url, maxEdge: edge)
             let info = ExifReader.read(url: url)
             guard let model = self else { return }
             await MainActor.run {
                 guard !Task.isCancelled, model.selected == url else { return }
+                model.slowTask?.cancel()
+                model.previewSlow = false
                 model.previewSource = img
                 model.previewURL = url
                 model.previewSourceEdge = edge

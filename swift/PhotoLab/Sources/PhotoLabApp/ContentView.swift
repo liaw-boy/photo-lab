@@ -765,6 +765,16 @@ struct ContentView: View {
                     .foregroundStyle(Paper.ink).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
+            .overlay(alignment: .top) {
+                if model.previewSlow, model.preview != nil {
+                    Text("讀取照片中…").font(.system(size: 12, weight: .semibold)).foregroundStyle(Paper.ink)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Paper.surface, in: Capsule())
+                        .overlay(Capsule().stroke(Paper.ink, lineWidth: Paper.line))
+                        .padding(10).transition(.opacity).allowsHitTesting(false)
+                }
+            }
+            .animation(Paper.quick, value: model.previewSlow)
             .onAppear { updateTarget(geo.size) }
             .onChange(of: geo.size) { _, new in updateTarget(new) }
         }
