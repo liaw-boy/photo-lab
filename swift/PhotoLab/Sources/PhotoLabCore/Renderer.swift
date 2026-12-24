@@ -279,6 +279,10 @@ public enum Renderer {
             CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
             guard CGImageDestinationFinalize(dest) else { throw RenderError.writeFailed }
             data = buffer as Data
+            if let exif {                                        // in place of the block ImageIO writes itself
+                if let own = ExifCarry.app1(in: data), let at = data.range(of: own) { data.removeSubrange(at) }
+                data.insert(contentsOf: exif, at: 2)
+            }
             if let comment { data = OutputSignature.insertComment(comment, into: data) }
         }
         return data

@@ -37,6 +37,25 @@ final class ExifCarryTests: XCTestCase {
         return url
     }
 
+    /// A picture our own encoder does not take (grey here) goes through ImageIO: the capture details still belong in it.
+    func testFallbackEncoderKeepsTheCaptureTags() throws {
+        let url = try source()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let grey = try XCTUnwrap(CGContext(data: nil, width: 30, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
+                                           space: CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)!,
+                                           bitmapInfo: CGImageAlphaInfo.none.rawValue)?.makeImage())
+        XCTAssertNil(JPEGEncoder.encode(grey, quality: 90, comment: nil))
+        let data = try Renderer.encodeJPEG(grey, quality: 0.9, signature: "0123456789abcdef",
+                                           exif: ExifCarry.segment(from: url, width: 30, height: 40))
+        let exif = props(data)[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
+        XCTAssertEqual(exif[kCGImagePropertyExifFNumber] as? Double, 2.8)
+        XCTAssertEqual(data[2...3], Data([0xFF, 0xFE]), "the comment stays first")
+        var rest = data
+        var blocks = 0
+        while let seg = ExifCarry.app1(in: rest), let at = rest.range(of: seg) { rest.removeSubrange(at); blocks += 1 }
+        XCTAssertEqual(blocks, 1, "one EXIF block")
+    }
+
     func testKeepsCaptureTagsOnlyAndSignatureStillReadable() throws {
         let url = try source()
         defer { try? FileManager.default.removeItem(at: url) }

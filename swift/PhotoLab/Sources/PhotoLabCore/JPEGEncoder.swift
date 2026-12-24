@@ -107,15 +107,17 @@ enum JPEGEncoder {
 
     /// `quality` 1...100. `comment` becomes a COM segment. The colour profile of `image` is embedded.
     /// `exif` is a whole APP1 segment (see `ExifCarry`); it goes after the comment, which readers look for first.
-    static func encode(_ image: CGImage, quality: Int, comment: String?, exif: Data? = nil) -> Data? {
+    /// `batch`: block rows read at a time (the bytes do not depend on it; tests compare).
+    static func encode(_ image: CGImage, quality: Int, comment: String?, exif: Data? = nil, batch: Int = 16) -> Data? {
         let w = image.width, h = image.height
-        guard w > 0, h > 0, w <= 65_535, h <= 65_535, let space = image.colorSpace else { return nil }
+        // the loop below reads red, green and blue: a grey picture would come out as noise
+        guard w > 0, h > 0, w <= 65_535, h <= 65_535, let space = image.colorSpace, space.model == .rgb else { return nil }
         // the picture is read one batch of rows at a time: a second full copy would be hundreds of MB
-        let batch = 16                                       // block rows
         let stripH = min(h, batch * 8)
         guard let strip = CGContext(data: nil, width: w, height: stripH, bitsPerComponent: 8, bytesPerRow: w * 4,
                                     space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
               let stripData = strip.data else { return nil }
+        defer { withExtendedLifetime(strip) {} }             // its memory is read through a bare pointer below
         let bytesPerRow = strip.bytesPerRow
 
         let qLum = scaledTable(lumQuant, quality: quality), qChroma = scaledTable(chromaQuant, quality: quality)
