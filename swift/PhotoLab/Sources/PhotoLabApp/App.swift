@@ -12,8 +12,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     static weak var model: AppModel?
+    /// Shows the main window, or brings it back after it was closed. Set by that window: `openWindow` is SwiftUI's.
+    static var openMain: (() -> Void)?
+    private static var quitting = false
 
-    /// Closing the window does not cut an export short; the Dock icon brings the window back.
+    /// A click on the Dock icon. SwiftUI's own answer to it did not bring the closed window back.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard Self.mainIsClosed, let open = Self.openMain else { return true }
+        open()
+        return false
+    }
+
+    /// The export has ended or asks something: with the window closed nobody would see it, so the window comes back.
+    static func showIfClosed() {
+        if mainIsClosed, !quitting { openMain?() }
+    }
+
+    /// Closed, not just minimised; the style editor may still be open.
+    private static var mainIsClosed: Bool {
+        !NSApp.windows.contains { $0.identifier?.rawValue == "main" && ($0.isVisible || $0.isMiniaturized) }
+    }
+
+    /// Closing the window does not cut an export short; it comes back when the export ends, or from the Dock icon.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         Self.model?.stage.unfinished != true
     }
@@ -35,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Quits once the photo being written is finished. A disk that no longer answers must not keep the app open:
     /// after 20 seconds it quits anyway (a timer, because it also fires while the main queue is held up).
     private func finishThenQuit(_ model: AppModel) {
+        Self.quitting = true
         var replied = false
         let quit = {
             if !replied { replied = true; NSApp.reply(toApplicationShouldTerminate: true) }
@@ -52,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct PhotoLabApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel()
+    @Environment(\.openWindow) private var openWindow
 
     /// `PhotoLab [--output DIR] [--demo-footer] <folder or photos...>`: opens them (existing paths only).
     private func openLaunchArguments() {
@@ -70,26 +92,18 @@ struct PhotoLabApp: App {
         model.refreshCounts()
     }
 
-    /// Light by default (also on a dark system); 外觀 menu: 淺色 / 深色 / 跟隨系統.
-    private var scheme: ColorScheme? {
-        switch model.appearance {
-        case "dark": return .dark
-        case "system": return nil
-        default: return .light
-        }
-    }
-
     /// The text field's own undo, through the responder chain.
     private func textAction(_ name: String) { NSApp.sendAction(Selector((name)), to: nil, from: nil) }
 
     var body: some Scene {
-        WindowGroup("Photo_Lab") {
+        Window("Photo_Lab", id: "main") {
             ContentView(model: model)
                 .respectReduceMotion()
-                .preferredColorScheme(scheme)
                 .onAppear {
+                    AppDelegate.openMain = { openWindow(id: "main") }
                     guard AppDelegate.model == nil else { return }     // the window came back from the Dock
                     AppDelegate.model = model
+                    model.applyAppearance()
                     openLaunchArguments()
                 }
         }
@@ -145,7 +159,6 @@ struct PhotoLabApp: App {
         Window("樣式編輯器", id: "style-editor") {
             StyleEditorView(model: model)
                 .respectReduceMotion()
-                .preferredColorScheme(scheme)
         }
         .defaultSize(width: 1180, height: 700)
     }
