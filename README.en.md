@@ -76,7 +76,7 @@ Fonts (`.ttf`, `.otf`, `.ttc`) go in `~/Library/Application Support/Photo_Lab/fo
 
 - **Update**: since 1.1.0 the app checks once a day and shows what is new. It installs only after you press install, and only if the EdDSA signature is valid. From 1.0.x, install a newer version by hand once.
 - **What changed**: see [CHANGELOG.md](CHANGELOG.md) and [Releases](../../releases).
-- **Go back**: quit the app, download the older dmg from [Releases](../../releases) and replace the app in Applications. When the update window appears, choose to skip that version.
+- **Go back**: quit the app, download the older version from [Releases](../../releases) and replace the app in Applications. Versions from 1.2.0 have a dmg; 1.1.0 and earlier only have a zip, which you unzip first. When the update window appears, choose "Skip This Version".
 - **Before changing versions**: copy `~/Library/Application Support/Photo_Lab/`. It holds your settings, presets and source key.
 
 ## Privacy and network

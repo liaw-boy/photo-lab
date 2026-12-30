@@ -107,7 +107,7 @@
 
 - **更新**：1.1.0 起，App 每天會檢查一次新版，也可以按標題旁的「檢查更新」。有新版時會顯示更新內容，**按下「安裝更新項目」才會安裝**。每個更新都經過發佈者的 EdDSA 簽章驗證，被竄改的下載會被拒絕。從 1.0.x 升級時，請先手動安裝一次 1.1.0 以後的版本。
 - **改了什麼**：見 [CHANGELOG.md](CHANGELOG.md)（英文）與 [Releases](../../releases)。
-- **回到舊版**：結束 App，到 [Releases](../../releases) 選舊版本，下載 dmg 並取代「應用程式」裡的 App。之後跳出更新提示時選「略過此版本」。
+- **回到舊版**：結束 App，到 [Releases](../../releases) 選舊版本，下載後取代「應用程式」裡的 App。1.2.0 起有 dmg；1.1.0 與更早的版本只有 zip，解壓縮後取代即可。之後跳出更新提示時選「跳過此版本」。
 - **換版本前**：複製 `~/Library/Application Support/Photo_Lab/`，設定、預設組合與來源金鑰都在裡面。
 
 ## 隱私與網路
@@ -167,7 +167,7 @@ python3 -m venv .venv && .venv/bin/pip install -r python/requirements.txt
 ```
 swift/PhotoLab/   原生 macOS 版（PhotoLabCore 渲染核心、PhotoLabApp 介面、photolab-render 命令列工具）
 python/           Python 版與參考渲染器
-assets/ styles/   圖示與樣式範例
+assets/           App 圖示與介面圖示
 logos/ fonts/     放你自己的品牌 logo 與字體（不進 git）
 tools/            對照腳本、圖示產生
 CHANGELOG.md      更新紀錄
