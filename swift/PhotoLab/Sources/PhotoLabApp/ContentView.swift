@@ -67,6 +67,9 @@ struct ContentView: View {
         .toggleStyle(PaperCheckboxStyle())
         .onChange(of: showSavePreset) { _, open in model.namingPreset = open }
         .onChange(of: dialogOpen) { _, open in model.dialogOpen = open }
+        // A window closed with a dialog open: the style editor may still be there, and its undo must work.
+        .onAppear { model.namingPreset = showSavePreset; model.dialogOpen = dialogOpen }
+        .onDisappear { model.namingPreset = false; model.dialogOpen = false }
         .sheet(isPresented: $showSources) { SourceManagerView(model: model).respectReduceMotion() }
         .dropDestination(for: URL.self) { urls, _ in dropped(urls) } isTargeted: { dropTargeted = $0 }
         .overlay {
@@ -974,6 +977,7 @@ struct ContentView: View {
             guard let u else { return }
             withAnimation(Paper.quick) { proxy.scrollTo(u) }
         }
+        .onAppear { if let u = model.selected { proxy.scrollTo(u) } }       // the window came back
         }
         .frame(height: h + 12 + 20 + 6)                          // picture + ring room + file name + a little air
         .focusable()

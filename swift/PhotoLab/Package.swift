@@ -17,5 +17,6 @@ let package = Package(
         .executableTarget(name: "photolab-render", dependencies: ["PhotoLabCore"]),
         .testTarget(name: "PhotoLabCoreTests", dependencies: ["PhotoLabCore"]),
         .executableTarget(name: "PhotoLabApp", dependencies: ["PhotoLabCore", .product(name: "Sparkle", package: "Sparkle")], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "PhotoLabAppTests", dependencies: ["PhotoLabApp"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

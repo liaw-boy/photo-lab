@@ -155,7 +155,13 @@ final class AppModel {
     var imported: [URL] = [] { didSet { scheduleSave() } }
     var view: SourceView = .all { didSet { if view != oldValue { scheduleSave(); reloadPhotos() } } }
     var folderCounts: [URL: Int] = [:]
-    var appearance = "light" { didSet { if appearance != oldValue { scheduleSave() } } }
+    var appearance = "light" { didSet { if appearance != oldValue { applyAppearance(); scheduleSave() } } }
+
+    /// Light by default (also on a dark system); 外觀 menu: 淺色 / 深色 / 跟隨系統. For the whole app, so that alerts
+    /// and open panels match the windows.
+    func applyAppearance() {
+        NSApp?.appearance = appearance == "system" ? nil : NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
+    }
     /// Height of a thumbnail in the strip (points); the strip and the tiles follow it.
     var thumbHeight = 100.0 { didSet { if thumbHeight != oldValue { scheduleSave() } } }
     static let thumbRange = 56.0...180.0
@@ -1033,6 +1039,7 @@ final class AppModel {
         guard let out = outputDir else { return }
         guard !Self.conflicts(items, folders, out) else {
             status = "輸出資料夾不能和來源資料夾相同或互相包含"
+            AppDelegate.showIfClosed()          // the style editor, where this can also start, does not show the status
             return
         }
         // as they are now: the panel stays usable while the output folder is checked
@@ -1051,6 +1058,7 @@ final class AppModel {
                     self.overwritePrompt = OverwritePrompt(existing: existing, different: different,
                                                            numbered: self.numberedCount(items, entries), legacy: legacy,
                                                            items: items, out: out, settings: settings)
+                    AppDelegate.showIfClosed()
                     return
                 }
             }
@@ -1194,6 +1202,7 @@ final class AppModel {
                     + (f > 0 ? "，失敗 \(f) 張（\(why)）" : "")
                 model.exportedCounts = [:]              // out of date now; the source manager counts again
                 model.importedExported = nil
+                AppDelegate.showIfClosed()
             }
         }
     }
