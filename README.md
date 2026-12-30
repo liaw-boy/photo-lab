@@ -12,31 +12,40 @@
 <p align="center">
   <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/liaw-boy/photo-lab?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC" alt="最新版本"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple" alt="macOS 14+">
-  <img src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&amp;logoColor=white" alt="Swift 6">
-  <a href="../../releases/latest"><img src="https://img.shields.io/github/downloads/liaw-boy/photo-lab/total?label=%E4%B8%8B%E8%BC%89" alt="下載次數"></a>
 </p>
 
 <p align="center">
+  <a href="../../releases/latest"><b>下載最新版</b></a> ·
   <a href="#安裝">安裝</a> ·
   <a href="#功能">功能</a> ·
   <a href="#匯出與既有檔案">匯出與既有檔案</a> ·
   <a href="#自備品牌-logo-與字體">自備 logo</a> ·
+  <a href="#更新與回到舊版">更新與回到舊版</a> ·
   <a href="#隱私與網路">隱私與網路</a> ·
-  <a href="#從原始碼建置">從原始碼建置</a>
+  <a href="README.en.md">English</a>
 </p>
 
----
+<p align="center">
+  <img src="docs/images/examples.jpg" alt="三張輸出範例：白邊配經典資訊列、圓角陰影配兩行置中資訊、模糊背景配一行置中資訊" width="860">
+</p>
+
+<p align="center">三種邊框的實際輸出，由 1.2.0 的渲染器產生。照片是畫出來的，相機資訊是虛構的範例。</p>
 
 ## 安裝
 
-> 需要 **macOS 14** 以上。
+> 需要 **macOS 14** 以上、Apple 晶片（M 系列）的 Mac。介面是繁體中文。
 
 1. 從 [Releases](../../releases/latest) 下載 `PhotoLab-<版本>-macOS.dmg`，打開後把 `PhotoLab.app` 拖進「應用程式」。（也可以下載 `.zip`，解壓縮後自己放進去。）
-2. App 沒有經過 Apple 公證：第一次請在檔案上按右鍵 → **打開**（或到「系統設定 → 隱私權與安全性」按「仍要打開」）。
+2. App 沒有經過 Apple 公證，第一次開啟會被 macOS 擋下：
+   - **macOS 15 以上**：先按「完成」，再到「系統設定 → 隱私權與安全性」最下方按「仍要打開」。
+   - **macOS 14**：在 App 上按右鍵 → 「打開」，再按一次「打開」。
 3. **品牌 logo 與字體不內含**（商標與授權），請自備，見[自備品牌 logo 與字體](#自備品牌-logo-與字體)。
 
-**更新**：1.1.0 起，App 每天會檢查一次新版，也可以按標題旁的「檢查更新」。有新版時會顯示更新內容，**按下「安裝更新項目」才會安裝**，不會自己偷偷更新。每個更新都經過發佈者的 EdDSA 簽章驗證，被竄改的下載會被拒絕。
-從 1.0.x 升級時，請先手動安裝一次 1.1.0 以後的版本。
+## 怎麼用
+
+1. 按「加入資料夾…」選放照片的資料夾，在縮圖列勾選要輸出的照片。
+2. 選邊框的比例、粗細與背景，再選一種相機資訊列樣式，右邊會即時預覽。
+3. 選輸出資料夾，按「匯出勾選的照片」。原始照片不會被更動。
 
 ## 功能
 
@@ -93,6 +102,13 @@
 5. 切換一下樣式或重新開啟 App，頁尾就會出現 logo。沒有檔案的品牌會顯示成純文字。
 
 **字體**：放到 `~/Library/Application Support/Photo_Lab/fonts/`（`.ttf`／`.otf`／`.ttc`），之後在「進階 → 字體」裡選用。請只使用你有權使用的字體。
+
+## 更新與回到舊版
+
+- **更新**：1.1.0 起，App 每天會檢查一次新版，也可以按標題旁的「檢查更新」。有新版時會顯示更新內容，**按下「安裝更新項目」才會安裝**。每個更新都經過發佈者的 EdDSA 簽章驗證，被竄改的下載會被拒絕。從 1.0.x 升級時，請先手動安裝一次 1.1.0 以後的版本。
+- **改了什麼**：見 [CHANGELOG.md](CHANGELOG.md)（英文）與 [Releases](../../releases)。
+- **回到舊版**：結束 App，到 [Releases](../../releases) 選舊版本，下載 dmg 並取代「應用程式」裡的 App。之後跳出更新提示時選「略過此版本」。
+- **換版本前**：複製 `~/Library/Application Support/Photo_Lab/`，設定、預設組合與來源金鑰都在裡面。
 
 ## 隱私與網路
 
@@ -157,6 +173,12 @@ tools/            對照腳本、圖示產生
 CHANGELOG.md      更新紀錄
 VERSION           版本號（唯一來源）
 ```
+
+## 已知限制
+
+- 1.2.0 只讀 JPEG、PNG 與 TIFF，不讀 HEIC 與 RAW 檔。
+- 輸出只有 JPEG。
+- 品牌 logo 與字體要自己準備，沒有準備時品牌會顯示成文字。
 
 ## 授權與商標
 
