@@ -1039,6 +1039,7 @@ final class AppModel {
         guard let out = outputDir else { return }
         guard !Self.conflicts(items, folders, out) else {
             status = "輸出資料夾不能和來源資料夾相同或互相包含"
+            AppDelegate.showIfClosed()          // the style editor, where this can also start, does not show the status
             return
         }
         // as they are now: the panel stays usable while the output folder is checked

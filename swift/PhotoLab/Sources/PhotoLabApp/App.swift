@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = Updater.shared                              // starts the daily update check (packaged app only)
     }
 
+    static let mainID = "main"
     static weak var model: AppModel?
     /// Shows the main window, or brings it back after it was closed. Set by that window: `openWindow` is SwiftUI's.
     static var openMain: (() -> Void)?
@@ -24,13 +25,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The export has ended or asks something: with the window closed nobody would see it, so the window comes back.
-    static func showIfClosed() {
-        if mainIsClosed, !quitting { openMain?() }
+    /// While the app is hidden (Cmd-H) this waits until the user brings it back.
+    static func showIfClosed(hidden: Bool = NSApp.isHidden) {
+        showWhenUnhidden = hidden
+        if !hidden, mainIsClosed, !quitting { openMain?() }
+    }
+    private static var showWhenUnhidden = false
+
+    func applicationDidUnhide(_ notification: Notification) {
+        if Self.showWhenUnhidden { Self.showIfClosed(hidden: false) }
     }
 
     /// Closed, not just minimised; the style editor may still be open.
     private static var mainIsClosed: Bool {
-        !NSApp.windows.contains { $0.identifier?.rawValue == "main" && ($0.isVisible || $0.isMiniaturized) }
+        !NSApp.windows.contains { $0.identifier?.rawValue == mainID && ($0.isVisible || $0.isMiniaturized) }
     }
 
     /// Closing the window does not cut an export short; it comes back when the export ends, or from the Dock icon.
@@ -96,11 +104,11 @@ struct PhotoLabApp: App {
     private func textAction(_ name: String) { NSApp.sendAction(Selector((name)), to: nil, from: nil) }
 
     var body: some Scene {
-        Window("Photo_Lab", id: "main") {
+        Window("Photo_Lab", id: AppDelegate.mainID) {
             ContentView(model: model)
                 .respectReduceMotion()
                 .onAppear {
-                    AppDelegate.openMain = { openWindow(id: "main") }
+                    AppDelegate.openMain = { openWindow(id: AppDelegate.mainID) }
                     guard AppDelegate.model == nil else { return }     // the window came back from the Dock
                     AppDelegate.model = model
                     model.applyAppearance()
